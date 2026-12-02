@@ -30,3 +30,6 @@ npm-debug.log*
 # release builds (npm run package) and downloaded tools
 /release/
 /.cache/
+
+# QA review screenshots (may contain demo personal data; keep local)
+/qa/screenshots/
