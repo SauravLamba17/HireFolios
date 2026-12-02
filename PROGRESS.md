@@ -586,6 +586,18 @@ AWS Mumbai (container + managed PostgreSQL 16 + private S3). No AWS account was 
   code (browser-only `getUserMedia`) is unchanged since Phase 3; cause not found. Re-check on a real webcam and in the next
   phase's S3 runs before relying on the S3 suite as a gate
 
+## QA review Dec 2026 (2026-12-02, report only — nothing fixed)
+
+External click-by-click review in a real (headed) Chrome, every role at once, demo tenant only: **docs/QA-REVIEW-2026-12.md**
+(coverage: `qa/coverage.csv`; screenshots in the gitignored `qa/screenshots/`).
+
+- Verdict: **ready for a Simplen pilot with fixes**. 54 findings: **0 Blocker, 7 Major**, 34 Minor, 4 Cosmetic, 9 Suggestion.
+- Majors: QA-001 / QA-002 / QA-003 (same person registered twice the same day — sequentially or by two desks at once —
+  and the duplicate then hides the Selected visit's offer box), QA-005 (consent screen lets the candidate open HR
+  quick-look and other profiles), QA-006 (starting notice wording: "office computer", "draft", pool period), QA-007 (a
+  published notice changes when retention changes), QA-039 ("Correct details" covers only 5 fields).
+- Fix order (before the HR demo / before go-live / later) is in section 8 of the report.
+
 ## Phase 4 — next
 
 Manual entry by HR stays available at every step (CLAUDE.md hard rule 13; `e2e/manual-intake.spec.ts` must keep passing).
