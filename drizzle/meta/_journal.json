@@ -78,6 +78,13 @@
       "when": 1796302219530,
       "tag": "0010_candidate_screen_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796302622769,
+      "tag": "0011_notice_draft_updated",
+      "breakpoints": true
     }
   ]
 }

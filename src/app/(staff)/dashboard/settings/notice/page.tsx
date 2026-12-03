@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { formatDateTimeIST, formatDayIST } from "@/lib/ist";
 import { draftBase } from "@/lib/notice";
-import { listNotices, noticeValues } from "@/lib/notice-db";
+import { draftStamp, listNotices, noticeValues } from "@/lib/notice-db";
 import { requireStaff } from "@/lib/session";
 import { NoticeEditor, NoticePreview, StartDraft } from "./notice-editor";
 
@@ -35,7 +35,7 @@ export default async function NoticePage() {
       </div>
 
       {draft ? (
-        <NoticeEditor draft={{ texts: draft.texts, ...contact(draft) }} vars={vars} base={draftBase(active)} />
+        <NoticeEditor draft={{ texts: draft.texts, stamp: draftStamp(draft), ...contact(draft) }} vars={vars} base={draftBase(active)} />
       ) : (
         <StartDraft />
       )}

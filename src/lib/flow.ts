@@ -8,6 +8,8 @@ export type Outcome = "in_progress" | "selected" | "rejected" | "on_hold" | "wit
 export class FlowError extends Error {}
 /** A row that does not exist for this tenant (another tenant's id looks the same): answered with 404. */
 export class NotFoundError extends FlowError {}
+/** Someone else changed the row since this window loaded it (QA-105): answered with 409. */
+export class ConflictError extends FlowError {}
 
 const byPosition = (stages: StageInfo[]) => [...stages].sort((a, b) => a.position - b.position);
 

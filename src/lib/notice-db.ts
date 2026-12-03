@@ -5,10 +5,10 @@ import "server-only";
 import { cache } from "react";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { privacyNotices, tenants } from "@/db/schema";
-import { FlowError } from "@/lib/flow";
+import { auditLog, privacyNotices, tenants, users } from "@/db/schema";
+import { ConflictError, FlowError } from "@/lib/flow";
 import { getSettings } from "@/lib/rediscovery/settings-db";
-import { todayIST } from "@/lib/ist";
+import { formatDateTimeIST, todayIST } from "@/lib/ist";
 import {
   DEFAULT_NOTICE_TEXTS,
   DEFAULT_NOTICE_VERSION,
@@ -33,6 +33,8 @@ export type NoticeRow = {
   contactPhone: string | null;
   sample: boolean;
   publishedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date | null;
 };
 const cols = {
   id: privacyNotices.id,
@@ -46,7 +48,39 @@ const cols = {
   contactPhone: privacyNotices.contactPhone,
   sample: privacyNotices.sample,
   publishedAt: privacyNotices.publishedAt,
+  createdAt: privacyNotices.createdAt,
+  updatedAt: privacyNotices.updatedAt,
 };
+
+/** QA-105: the draft as an editor window loaded it (id + last save). A write from an older window is refused. */
+export const draftStamp = (d: { id: string; createdAt: Date; updatedAt: Date | null }) => `${d.id}@${(d.updatedAt ?? d.createdAt).toISOString()}`;
+
+const nameOf = async (tx: Tx, id: string | null) =>
+  (id ? (await tx.select({ name: users.name }).from(users).where(eq(users.id, id)))[0]?.name : null) ?? "someone";
+
+/** The tenant's draft, locked for this write, when it is still the one this window loaded; else who changed it and when. */
+async function sameDraft(tx: Tx, tenantId: string, stamp: string) {
+  const [d] = await tx
+    .select({ id: privacyNotices.id, createdAt: privacyNotices.createdAt, updatedAt: privacyNotices.updatedAt, createdBy: privacyNotices.createdBy, updatedBy: privacyNotices.updatedBy })
+    .from(privacyNotices)
+    .where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "draft")))
+    .for("update");
+  if (d && draftStamp(d) === stamp) return d;
+  if (d) throw new ConflictError(`This draft was changed by ${await nameOf(tx, d.updatedBy ?? d.createdBy)} at ${formatDateTimeIST(d.updatedAt ?? d.createdAt)} — reload the page to see it.`);
+  const id = stamp.split("@")[0];
+  const [published] = await tx
+    .select({ by: privacyNotices.publishedBy, at: privacyNotices.publishedAt })
+    .from(privacyNotices)
+    .where(and(eq(privacyNotices.tenantId, tenantId), sql`${privacyNotices.id}::text = ${id}`));
+  if (published?.at) throw new ConflictError(`This draft was published by ${await nameOf(tx, published.by)} at ${formatDateTimeIST(published.at)} — reload the page.`);
+  const [discarded] = await tx
+    .select({ by: auditLog.actorUserId, at: auditLog.createdAt })
+    .from(auditLog)
+    .where(and(eq(auditLog.tenantId, tenantId), eq(auditLog.action, "notice.discard")))
+    .orderBy(desc(auditLog.createdAt))
+    .limit(1);
+  throw new ConflictError(discarded ? `This draft was discarded by ${await nameOf(tx, discarded.by)} at ${formatDateTimeIST(discarded.at)} — reload the page.` : "This draft is no longer there — reload the page.");
+}
 
 const seeded = new Set<string>();
 export async function ensureNotice(tenantId: string, tx: Tx | typeof db = db) {
@@ -132,14 +166,15 @@ export async function startDraft(tx: Tx, tenantId: string, userId: string) {
   return row.id;
 }
 
-export async function saveDraft(tx: Tx, tenantId: string, input: DraftInput) {
+/** Saves the draft this window loaded (`stamp`); returns its new stamp. */
+export async function saveDraft(tx: Tx, tenantId: string, userId: string, stamp: string, input: DraftInput) {
+  const d = await sameDraft(tx, tenantId, stamp);
   const [row] = await tx
     .update(privacyNotices)
-    .set({ texts: input.texts, contactName: input.contactName, contactEmail: input.contactEmail, contactPhone: input.contactPhone })
-    .where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "draft")))
-    .returning({ id: privacyNotices.id });
-  if (!row) throw new FlowError("There is no draft to save. Start a new draft first.");
-  return row.id;
+    .set({ texts: input.texts, contactName: input.contactName, contactEmail: input.contactEmail, contactPhone: input.contactPhone, updatedAt: new Date(), updatedBy: userId })
+    .where(eq(privacyNotices.id, d.id))
+    .returning({ id: privacyNotices.id, createdAt: privacyNotices.createdAt, updatedAt: privacyNotices.updatedAt });
+  return { id: row.id, stamp: draftStamp(row) };
 }
 
 /** Publishes the draft as the next version: the active one is retired (read-only), the draft becomes active. */
@@ -163,8 +198,9 @@ export async function publishDraft(tx: Tx, tenantId: string, userId: string) {
   return { id: draft.id, version };
 }
 
-export async function discardDraft(tx: Tx, tenantId: string) {
-  await tx.delete(privacyNotices).where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "draft")));
+export async function discardDraft(tx: Tx, tenantId: string, stamp: string) {
+  const d = await sameDraft(tx, tenantId, stamp);
+  await tx.delete(privacyNotices).where(eq(privacyNotices.id, d.id));
 }
 
 export const forgetSeededNotices = () => seeded.clear();

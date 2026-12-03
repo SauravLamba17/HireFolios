@@ -202,3 +202,54 @@ test("QA-104: Joining soon lists only who is due (window from Settings), 50 per 
   await expect(pages).toContainText("51–55 of 55");
 });
 
+test("QA-105: a stale notice editor window can't save, publish or discard over another admin's draft", async ({ browser }) => {
+  const { p: a } = await browserAs(browser, who.admin);
+  const { p: b } = await browserAs(browser, who.admin2);
+  await a.goto("/intake"); // a new company's notice is created when intake first opens
+  await a.goto("/dashboard/settings/notice");
+  await a.getByRole("button", { name: "Start a new version" }).click();
+  await expect(a.getByRole("heading", { name: "Draft (not shown to candidates yet)" })).toBeVisible();
+  await b.goto("/dashboard/settings/notice"); // window B loads the same draft
+  await expect(b.getByRole("heading", { name: "Draft (not shown to candidates yet)" })).toBeVisible();
+
+  for (const p of [a, b]) {
+    await p.getByLabel("Name", { exact: true }).fill(p === a ? "Asha Contact" : "Bala Contact");
+    await p.getByLabel("Email", { exact: true }).fill(`dpo-${run}@e2e.example.test`);
+  }
+  const p1a = a.getByLabel("Paragraph 1");
+  await p1a.fill(`${await p1a.inputValue()} (A ${run})`);
+  await a.getByRole("button", { name: "Save draft" }).click();
+  await expect(a.getByRole("status").filter({ hasText: "Draft saved." })).toBeVisible();
+  await a.getByRole("button", { name: "Save draft" }).click(); // A's own second save is not "stale"
+  await expect(a.getByRole("status").filter({ hasText: "Draft saved." })).toBeVisible();
+
+  // B still has the old draft: publish, save and discard are refused with who and when
+  const p1b = b.getByLabel("Paragraph 1");
+  await p1b.fill(`${await p1b.inputValue()} (B ${run})`);
+  await b.getByRole("button", { name: "Publish as new version" }).click();
+  await confirmDialog(b);
+  const stale = b.getByRole("alert").filter({ hasText: "This draft was changed by Fix Admin Asha at" });
+  await expect(stale).toContainText("reload the page");
+  await b.getByRole("button", { name: "Save draft" }).click();
+  await expect(stale).toBeVisible();
+  await b.getByRole("button", { name: "Discard draft" }).click();
+  await confirmDialog(b);
+  await expect(stale).toBeVisible();
+  const [d] = await sql`select status, texts, contact_name, updated_by from privacy_notices where tenant_id = ${tenantId} and status = 'draft'`;
+  expect(JSON.stringify(d.texts)).toContain(`(A ${run})`);
+  expect(JSON.stringify(d.texts)).not.toContain(`(B ${run})`);
+  expect(d.contact_name).toBe("Asha Contact");
+  expect(d.updated_by).toBe(who.admin.id);
+
+  // after a reload B sees A's text and can carry on; then A's old window is the stale one
+  await b.reload();
+  await expect(b.getByLabel("Paragraph 1")).toHaveValue(new RegExp(`\\(A ${run}\\)$`));
+  await b.getByRole("button", { name: "Publish as new version" }).click();
+  await confirmDialog(b);
+  await expect(b.getByRole("button", { name: "Start a new version" })).toBeVisible();
+  await a.getByRole("button", { name: "Save draft" }).click();
+  await expect(a.getByRole("alert").filter({ hasText: "This draft was published by Fix Admin Bala at" })).toContainText("reload the page");
+  const [active] = await sql`select texts, published_by from privacy_notices where tenant_id = ${tenantId} and status = 'active'`;
+  expect(active.published_by).toBe(who.admin2.id);
+  expect(JSON.stringify(active.texts)).toContain(`(A ${run})`);
+});

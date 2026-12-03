@@ -154,6 +154,9 @@ export const privacyNotices = pgTable(
     createdBy: text("created_by").references(() => users.id),
     publishedAt: ts("published_at"),
     publishedBy: text("published_by").references(() => users.id),
+    // QA-105: last save of the draft; an editor window that loaded an older one may not overwrite it
+    updatedAt: ts("updated_at"),
+    updatedBy: text("updated_by").references(() => users.id),
   },
   (t) => [
     unique("privacy_notices_tenant_version_uq").on(t.tenantId, t.version),

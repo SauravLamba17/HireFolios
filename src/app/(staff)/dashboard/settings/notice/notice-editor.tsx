@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { contactText, NOTICE_LANGUAGES, NOTICE_PLACEHOLDERS, noticeProblems, renderNotice, sameTexts, type NoticeLanguage, type NoticeText, type NoticeTexts, type NoticeValues } from "@/lib/notice";
 import { askConfirm } from "@/components/confirm-dialog";
-import { send } from "@/lib/send";
 
 type Contact = { name: string | null; email: string | null; phone: string | null };
 type Vars = NoticeValues;
@@ -13,14 +12,25 @@ function useNoticePost() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  async function post(body: unknown, success: string) {
+  /** The action's result on success, else null (the message says why). */
+  async function post(body: unknown, success: string): Promise<{ stamp?: string } | null> {
     setBusy(true);
     setMsg(null);
-    const err = await send("/api/settings/notice", "POST", body);
+    let result: { stamp?: string } | null = null;
+    let err: string | null = null;
+    try {
+      const res = await fetch("/api/settings/notice", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const json = (await res.json().catch(() => null)) as { result?: { stamp?: string } | null; error?: string } | null;
+      if (res.ok) result = json?.result ?? {};
+      else err = res.status === 401 ? "Your session ended. Sign in again." : (json?.error ?? "Something went wrong.");
+    } catch {
+      err = "Could not reach the server. Check the connection.";
+    }
     setMsg({ ok: !err, text: err ?? success });
-    router.refresh();
+    // QA-105: after a refusal keep what this window typed on screen (a refresh could replace the editor)
+    if (!err) router.refresh();
     setBusy(false);
-    return !err;
+    return result;
   }
   const box = msg && (
     <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "alert-success" : "alert-error"}>
@@ -79,8 +89,10 @@ const FIELD_LABELS: Record<keyof Omit<NoticeText, "paragraphs">, string> = {
 };
 
 /** base: what the draft started from (draftBase): an edit in one language only is pointed out before publishing (QA-008). */
-export function NoticeEditor({ draft, vars, base }: { draft: { texts: NoticeTexts } & Contact; vars: Vars; base: NoticeTexts }) {
+export function NoticeEditor({ draft, vars, base }: { draft: { texts: NoticeTexts; stamp: string } & Contact; vars: Vars; base: NoticeTexts }) {
   const { busy, post, box } = useNoticePost();
+  // QA-105: the draft as this window loaded or last saved it; never taken from a refresh (another window's save)
+  const [stamp, setStamp] = useState(draft.stamp);
   const [texts, setTexts] = useState<NoticeTexts>(draft.texts);
   const [contact, setContact] = useState<Contact>({ name: draft.name, email: draft.email, phone: draft.phone });
   const [lang, setLang] = useState<NoticeLanguage>("en");
@@ -88,6 +100,7 @@ export function NoticeEditor({ draft, vars, base }: { draft: { texts: NoticeText
   const setT = (patch: Partial<NoticeText>) => setTexts((all) => ({ ...all, [lang]: { ...all[lang], ...patch } }));
   const body = (action: "save" | "publish") => ({
     action,
+    stamp,
     draft: { texts, contactName: contact.name, contactEmail: contact.email, contactPhone: contact.phone },
   });
   const problems = noticeProblems(texts);
@@ -186,7 +199,10 @@ export function NoticeEditor({ draft, vars, base }: { draft: { texts: NoticeText
         </ul>
       )}
       <div className="flex flex-wrap gap-3">
-        <button type="button" disabled={busy} onClick={() => post(body("save"), "Draft saved.")} className="btn btn-secondary">Save draft</button>
+        <button type="button" disabled={busy} onClick={async () => {
+            const saved = await post(body("save"), "Draft saved.");
+            if (saved?.stamp) setStamp(saved.stamp);
+          }} className="btn btn-secondary">Save draft</button>
         <button
           type="button"
           disabled={busy || problems.length > 0}
@@ -199,7 +215,7 @@ export function NoticeEditor({ draft, vars, base }: { draft: { texts: NoticeText
           type="button"
           disabled={busy}
           onClick={async () => {
-            if (await askConfirm({ title: "Throw away this draft?", message: "The version in use stays as it is.", confirmLabel: "Discard draft", danger: true })) void post({ action: "discard" }, "Draft discarded.");
+            if (await askConfirm({ title: "Throw away this draft?", message: "The version in use stays as it is.", confirmLabel: "Discard draft", danger: true })) void post({ action: "discard", stamp }, "Draft discarded.");
           }}
           className="btn btn-secondary"
         >

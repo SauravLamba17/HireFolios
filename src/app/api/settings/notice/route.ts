@@ -33,11 +33,13 @@ const Draft = z.object({
     .transform((v) => v || null),
   contactPhone: opt(30, "Contact phone is too long").refine((v) => v === null || /^[+\d][\d\s-]{5,}$/.test(v), "Enter a valid contact phone or leave it empty"),
 });
+// QA-105: `stamp` is the draft as this window loaded it (draftStamp); a stale window's write is refused with 409.
+const stamp = z.string().max(200);
 const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start") }),
-  z.object({ action: z.literal("save"), draft: Draft }),
-  z.object({ action: z.literal("publish"), draft: Draft }),
-  z.object({ action: z.literal("discard") }),
+  z.object({ action: z.literal("save"), stamp, draft: Draft }),
+  z.object({ action: z.literal("publish"), stamp, draft: Draft }),
+  z.object({ action: z.literal("discard"), stamp }),
 ]);
 
 // Settings → Privacy notice (admin). Edits only ever touch the draft; publishing makes it the next version and
@@ -57,16 +59,16 @@ export async function POST(req: Request) {
       return;
     }
     if (a.action === "discard") {
-      await discardDraft(tx, tenantId);
+      await discardDraft(tx, tenantId, a.stamp);
       await audit(tx, { tenantId, actorUserId: staff.id, action: "notice.discard", entityType: "privacy_notice" });
       return;
     }
     // Paragraph boxes may be left empty: they are dropped.
     const texts = { en: { ...a.draft.texts.en, paragraphs: a.draft.texts.en.paragraphs.filter((p) => p.trim()) }, hi: { ...a.draft.texts.hi, paragraphs: a.draft.texts.hi.paragraphs.filter((p) => p.trim()) } };
-    const id = await saveDraft(tx, tenantId, { ...a.draft, texts });
+    const { id, stamp } = await saveDraft(tx, tenantId, staff.id, a.stamp, { ...a.draft, texts });
     if (a.action === "save") {
       await audit(tx, { tenantId, actorUserId: staff.id, action: "notice.save", entityType: "privacy_notice", entityId: id });
-      return;
+      return { stamp };
     }
     const { version } = await publishDraft(tx, tenantId, staff.id);
     await audit(tx, { tenantId, actorUserId: staff.id, action: "notice.publish", entityType: "privacy_notice", entityId: id, meta: { version } });
