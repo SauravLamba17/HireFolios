@@ -208,6 +208,30 @@ the internet. If the webcam is missing or broken, use **Upload a photo file inst
 If the photo step says the webcam needs the secure address, the browser is not on `https://`, or step 6
 was not done on that PC.
 
+### 9.1 Intake PC: run the browser in app or kiosk mode (recommended)
+
+HR turns the screen to the candidate for the privacy notice. The app locks itself while the screen is turned: a reload,
+a second tab, a typed address or the back button shows only **"Please hand the screen back to HR"**, in every tab of
+that browser, until HR types their own password (wrong passwords count towards the normal account lock). As an extra
+layer, start the intake PC's browser without an address bar or tabs:
+
+- **App mode** (the PC is also used for other work): make a desktop shortcut with this target and use it for intake:
+
+  ```
+  "C:\Program Files\Google\Chrome\Application\chrome.exe" --app=https://simplen.hirefolios.in/intake
+  ```
+
+  Edge: `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --app=https://simplen.hirefolios.in/intake`.
+  One window, no address bar, no tabs. Keyboard shortcuts for a new window still work, so the app's own lock still matters.
+- **Kiosk mode** (a PC used only for intake): `chrome.exe --kiosk https://simplen.hirefolios.in/intake` (Edge:
+  `msedge.exe --kiosk https://simplen.hirefolios.in/intake --edge-kiosk-type=fullscreen`). Full screen, nothing else on
+  screen; **Alt+F4** closes it. Close every other window of that browser first, or the flag is ignored.
+- On the intake PC, turn off **Offer to save passwords** in the browser's password settings: a saved password would
+  let anyone at the screen unlock it.
+- Always the `https://` address (the webcam needs it, section 6).
+- Try it once: open a test candidate's consent screen, press **F5** and choose **Leave**: the hand-back screen shows;
+  HR's password brings back the intake page with the typed details offered back. Cancel the test candidate.
+
 ## 10. Lobby TV
 
 On the TV's PC: Chrome → https://simplen.hirefolios.in → sign in with the **display** account →

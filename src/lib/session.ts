@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { roleEnum } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { config } from "@/lib/config";
+import { HANDBACK_PAGE } from "@/lib/hand-back";
 import { clientIp, RateLimiter } from "@/lib/net";
 import { requestOrigin } from "@/lib/origin";
 import { addressAllowed } from "@/lib/security-settings";
@@ -65,11 +66,16 @@ export type Staff = {
   mustChangePassword: boolean;
   /** Authenticator-app two-factor is set up (Phase 5). */
   twoFactorEnabled: boolean;
+  /** This browser's sign-in (Better Auth session row). */
+  sessionId: string;
+  /** QA-101: the consent screen is turned to a candidate in this browser; only the hand-back screen until HR unlocks it. */
+  candidateScreen: boolean;
 };
 
 export const PASSWORD_PAGE = "/account/password";
 export const SECURITY_PAGE = "/account/security";
 export const BLOCKED_PAGE = "/not-allowed";
+export { HANDBACK_PAGE };
 
 /** Roles that must set up two-factor before using the app (TWO_FACTOR_REQUIRED_ROLES, e.g. "admin,hr" on AWS). */
 export function twoFactorRequired(role: Role) {
@@ -79,8 +85,9 @@ export function twoFactorRequired(role: Role) {
 export const needsTwoFactorSetup = (s: Staff) => !s.twoFactorEnabled && twoFactorRequired(s.role);
 
 async function staffFrom(h: Headers): Promise<Staff | null> {
-  const u = (await auth.api.getSession({ headers: h }))?.user;
-  if (!u || !u.active || !u.tenantId || !isRole(u.role)) return null;
+  const got = await auth.api.getSession({ headers: h });
+  const u = got?.user;
+  if (!got || !u || !u.active || !u.tenantId || !isRole(u.role)) return null;
   return {
     id: u.id,
     name: u.name,
@@ -89,6 +96,8 @@ async function staffFrom(h: Headers): Promise<Staff | null> {
     tenantId: u.tenantId,
     mustChangePassword: u.mustChangePassword === true,
     twoFactorEnabled: (u as { twoFactorEnabled?: boolean }).twoFactorEnabled === true,
+    sessionId: got.session.id,
+    candidateScreen: Boolean(got.session.candidateScreenAt),
   };
 }
 
@@ -96,12 +105,13 @@ async function staffFrom(h: Headers): Promise<Staff | null> {
 export const getStaff = cache(async () => staffFrom(await headers()));
 
 /**
- * Pages: signed-out → /login, temporary password → /account/password,
+ * Pages: signed-out → /login, candidate screen → /hand-back, temporary password → /account/password,
  * missing permission → the role's home page.
  */
 export async function requireStaff(permission?: Permission): Promise<Staff> {
   const staff = await getStaff();
   if (!staff) redirect("/login");
+  if (staff.candidateScreen) redirect(HANDBACK_PAGE);
   if (staff.mustChangePassword) redirect(PASSWORD_PAGE);
   if (needsTwoFactorSetup(staff)) redirect(SECURITY_PAGE);
   // the lobby TV may be used only from the office when the allow-list is on (Settings → Security)
@@ -123,14 +133,21 @@ function isCrossSite(req: Request) {
   return origin !== null && origin !== requestOrigin(req);
 }
 
-/** API routes: `const { staff, error } = await requireStaffApi(req, "users"); if (error) return error;` */
+/**
+ * API routes: `const { staff, error } = await requireStaffApi(req, "users"); if (error) return error;`
+ * While the candidate screen is on (QA-101) every API answers 423, except the one that turns it off (`whileCandidateScreen`).
+ */
 export async function requireStaffApi(
   req: Request,
   permission?: Permission,
+  opts: { whileCandidateScreen?: boolean } = {},
 ): Promise<{ staff: Staff; error?: never } | { staff?: never; error: Response }> {
   if (isCrossSite(req)) return { error: Response.json({ error: "Cross-site request blocked" }, { status: 403 }) };
   const staff = await staffFrom(req.headers);
   if (!staff) return { error: Response.json({ error: "Not signed in" }, { status: 401 }) };
+  if (staff.candidateScreen && !opts.whileCandidateScreen) {
+    return { error: Response.json({ error: "The screen is with a candidate. HR: unlock it with your password first." }, { status: 423 }) };
+  }
   if (staff.mustChangePassword) {
     return { error: Response.json({ error: "Change your temporary password first." }, { status: 403 }) };
   }

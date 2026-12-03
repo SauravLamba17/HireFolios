@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "candidate_screen_at" timestamp with time zone;

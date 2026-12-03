@@ -109,9 +109,10 @@ test("QA-005: nothing of the staff UI is reachable from the consent screen", asy
   // a click on where the header was hits the notice overlay, not the menu
   await p.mouse.click(400, 30);
   await expect(dialog).toBeVisible();
-  // Back to HR needs an explicit, confirmed action
+  // Back to HR needs HR's password (QA-101)
   await dialog.getByRole("button", { name: "Back to HR" }).click();
-  await dialog.getByRole("button", { name: "Yes, back to HR" }).click();
+  await dialog.getByLabel("HR: your password").fill(who.hr.password);
+  await dialog.getByRole("button", { name: "Unlock" }).click();
   await expect(p.getByRole("heading", { name: "Please turn the screen towards the candidate" })).toBeVisible();
   expect(await p.locator("header").evaluate((h) => Boolean(h.closest("[inert]")))).toBe(false);
 });
@@ -182,6 +183,9 @@ test("QA-007: changing retention never changes the notice in use; settings ask f
     const en = await dialog.innerText();
     await dialog.getByRole("button", { name: "हिन्दी" }).click();
     const hi = await p.getByRole("dialog").innerText();
+    // hand the screen back (QA-101: until then every staff page of this browser shows only the hand-back screen)
+    await p.getByRole("button", { name: "मैं सहमत नहीं हूँ" }).click();
+    await p.getByRole("button", { name: "Cancel this candidate" }).click();
     return { en, hi };
   };
   const before = await consentText();

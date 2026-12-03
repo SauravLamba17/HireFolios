@@ -27,6 +27,26 @@ const cfg = (() => {
     return null; // start-up stops with the configuration message first (src/instrumentation-node.ts)
   }
 })();
+/**
+ * A wrong password for this account (sign-in, or the unlock of a candidate screen): counted, audited with `action`, and
+ * after LOCKOUT_ATTEMPTS the account is locked for LOCKOUT_MINUTES (audited). True when this attempt locked it.
+ */
+export async function countWrongPassword(u: { id: string; tenantId: string }, action = "auth.sign_in_failed") {
+  const max = cfg?.LOCKOUT_ATTEMPTS ?? 5;
+  const [row] = await db
+    .update(schema.users)
+    .set({ failedSignIns: sql`${schema.users.failedSignIns} + 1` })
+    .where(eq(schema.users.id, u.id))
+    .returning({ n: schema.users.failedSignIns });
+  await audit(db, { tenantId: u.tenantId, actorUserId: null, action, entityType: "user", entityId: u.id, meta: { attempt: row.n } });
+  if (row.n < max) return false;
+  const until = new Date(Date.now() + (cfg?.LOCKOUT_MINUTES ?? 15) * 60_000);
+  await db.update(schema.users).set({ failedSignIns: 0, lockedUntil: until }).where(eq(schema.users.id, u.id));
+  // the "notification": admins see it in Audit (and the user's row in Staff shows it locked)
+  await audit(db, { tenantId: u.tenantId, actorUserId: null, action: "auth.lockout", entityType: "user", entityId: u.id, meta: { attempts: row.n, minutes: cfg?.LOCKOUT_MINUTES ?? 15 } });
+  return true;
+}
+
 const [signInMax, signInWindow] = (cfg?.SIGN_IN_LIMIT ?? "20/60").split("/").map(Number);
 const emailOf = (body: unknown) => String((body as { email?: unknown } | null)?.email ?? "").trim().toLowerCase();
 
@@ -39,6 +59,8 @@ export const auth = betterAuth({
     // own expiry below (sessionSeconds), so staff still sign in every shift (STAFF_SESSION_HOURS).
     expiresIn: sessionLengths().display,
     disableSessionRefresh: true,
+    // QA-101: set while the consent screen is turned to a candidate (src/lib/candidate-screen.ts)
+    additionalFields: { candidateScreenAt: { type: "date", required: false, input: false } },
   },
   user: {
     additionalFields: {
@@ -153,19 +175,7 @@ export const auth = betterAuth({
         if (!(r instanceof APIError)) await db.update(schema.users).set({ failedSignIns: 0 }).where(eq(schema.users.id, u.id));
         return;
       }
-      const max = cfg?.LOCKOUT_ATTEMPTS ?? 5;
-      const [row] = await db
-        .update(schema.users)
-        .set({ failedSignIns: sql`${schema.users.failedSignIns} + 1` })
-        .where(eq(schema.users.id, u.id))
-        .returning({ n: schema.users.failedSignIns });
-      await audit(db, { tenantId: u.tenantId, actorUserId: null, action: "auth.sign_in_failed", entityType: "user", entityId: u.id, meta: { attempt: row.n } });
-      if (row.n >= max) {
-        const until = new Date(Date.now() + (cfg?.LOCKOUT_MINUTES ?? 15) * 60_000);
-        await db.update(schema.users).set({ failedSignIns: 0, lockedUntil: until }).where(eq(schema.users.id, u.id));
-        // the "notification": admins see it in Audit (and the user's row in Staff shows it locked)
-        await audit(db, { tenantId: u.tenantId, actorUserId: null, action: "auth.lockout", entityType: "user", entityId: u.id, meta: { attempts: row.n, minutes: cfg?.LOCKOUT_MINUTES ?? 15 } });
-      }
+      await countWrongPassword(u);
     }),
   },
   // Same-origin requests from any address the office PC answers on (see origin.ts).

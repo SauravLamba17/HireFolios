@@ -21,8 +21,9 @@ type Permission = import("./session").Permission;
 const { roleEnum } = await import("@/db/schema");
 const { requestOrigin } = await import("./origin");
 
-const user = (over: Record<string, unknown> = {}) => ({
+const user = (over: Record<string, unknown> = {}, session: Record<string, unknown> = {}) => ({
   user: { id: "u1", name: "A", email: "a@example.test", role: "hr", tenantId: "t1", active: true, ...over },
+  session: { id: "s1", candidateScreenAt: null, ...session },
 });
 const req = (init: RequestInit = {}) => new Request("http://localhost:3000/api/x", { method: "POST", ...init, headers: { host: "localhost:3000", ...init.headers } });
 
@@ -115,7 +116,7 @@ describe("requireStaffApi", () => {
     getSession.mockResolvedValue(user({ role: "admin" }));
     const { staff, error } = await requireStaffApi(req(), "users");
     expect(error).toBeUndefined();
-    expect(staff).toEqual({ id: "u1", name: "A", email: "a@example.test", role: "admin", tenantId: "t1", mustChangePassword: false, twoFactorEnabled: false });
+    expect(staff).toEqual({ id: "u1", name: "A", email: "a@example.test", role: "admin", tenantId: "t1", mustChangePassword: false, twoFactorEnabled: false, sessionId: "s1", candidateScreen: false });
   });
 
   it("403 for a cross-site write, before looking at the session", async () => {
@@ -164,6 +165,31 @@ describe("forced password change (temporary password)", () => {
   it("signed-out users still go to /login first", async () => {
     getSession.mockResolvedValue(null);
     await expect(requireStaff("intake")).rejects.toThrow("REDIRECT /login");
+  });
+});
+
+describe("QA-101: the consent screen is turned to a candidate", () => {
+  beforeEach(() => getSession.mockReset());
+  const locked = () => getSession.mockResolvedValue(user({ role: "hr" }, { candidateScreenAt: new Date() }));
+
+  it("every page goes to the hand-back screen first, whatever the permission", async () => {
+    locked();
+    for (const p of ["intake", "dashboard", "users", undefined] as const) await expect(requireStaff(p)).rejects.toThrow("REDIRECT /hand-back");
+  });
+
+  it("every API answers 423, except the one that turns it off", async () => {
+    locked();
+    const { error } = await requireStaffApi(req(), "intake");
+    expect(error?.status).toBe(423);
+    expect((await requireStaffApi(req())).error?.status).toBe(423);
+    const ok = await requireStaffApi(req(), undefined, { whileCandidateScreen: true });
+    expect(ok.staff).toMatchObject({ id: "u1", sessionId: "s1", candidateScreen: true });
+  });
+
+  it("is off for other sign-ins (another browser) and once cleared", async () => {
+    getSession.mockResolvedValue(user({ role: "hr" }));
+    await expect(requireStaff("intake")).resolves.toMatchObject({ candidateScreen: false });
+    expect((await requireStaffApi(req(), "intake")).staff).toBeTruthy();
   });
 });
 

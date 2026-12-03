@@ -475,6 +475,12 @@ say so).
 | Container: non-root user, read-only file system, no Linux capabilities, 1 GB memory cap | `docker-compose.aws.yml` |
 | Database: private, TLS with certificate check, encrypted storage | section 2.2 / 6 |
 
+The consent screen (turned to the candidate at intake) locks every staff page of that browser until HR types their
+password: reloads, other tabs, typed addresses and the back button show only "Please hand the screen back to HR". As an
+extra layer, run the intake PCs' browser in app or kiosk mode (`chrome.exe --app=https://<your address>/intake`, or
+`--kiosk` on a PC used only for intake), and turn off "Offer to save passwords" there. Details: docs/INSTALL.md
+section 9.1.
+
 Signed links are off by default because a signed link works for anyone holding it until it expires. Streaming through
 the app checks the login on every request. Turn them on only if large files make the server slow.
 

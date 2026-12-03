@@ -8,6 +8,8 @@ import { formatDateIST, formatDateTimeIST, formatDayIST } from "@/lib/ist";
 import { NOTICE_LANGUAGES, type NoticeTexts } from "@/lib/notice";
 import { CandidateSurface } from "@/components/candidate-surface";
 import { askConfirm } from "@/components/confirm-dialog";
+import { setCandidateScreen } from "@/components/hand-back";
+import { CANDIDATE_SCREEN_KEY } from "@/lib/hand-back";
 import { useRouter } from "next/navigation";
 import { ConsentScreen, type ConsentStage, type ConsentState } from "./consent-screen";
 import { OUTCOME_LABELS } from "@/lib/options";
@@ -138,6 +140,22 @@ export function IntakeWizard({
 
   const live = useRef({ step, maxStep, candidateFacing });
   live.current = { step, maxStep, candidateFacing };
+
+  // QA-101: while the screen faces the candidate, a reload, another tab, a typed address or the back button shows only the
+  // hand-back screen (server flag on this sign-in + a flag every tab sees). Released when HR has the screen back: consent
+  // done ("HR: continue to CV"), the candidate cancelled, or HR's password ("Back to HR"). A page unload keeps it on.
+  const facingWas = useRef(false);
+  useEffect(() => {
+    if (candidateFacing === facingWas.current) return;
+    facingWas.current = candidateFacing;
+    void setCandidateScreen(candidateFacing, () => live.current.candidateFacing);
+  }, [candidateFacing]);
+  useEffect(() => {
+    // HR unlocked the screen in another tab: this tab is HR's again too
+    const onStorage = (e: StorageEvent) => e.key === CANDIDATE_SCREEN_KEY && e.newValue === null && live.current.candidateFacing && setConsentStage("handover");
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   const goTo = useCallback((next: Step) => {
     setStep(next);

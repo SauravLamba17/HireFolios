@@ -8,6 +8,8 @@ const SRC = resolve(__dirname, "..");
 const ENTRIES = [
   "components/candidate-surface.tsx",
   "app/(staff)/intake/consent-screen.tsx",
+  "components/hand-back.tsx", // QA-101
+  "app/hand-back/page.tsx",
   ...listDir("app/tv"),
 ];
 // Staff-only components and HR-only data modules.

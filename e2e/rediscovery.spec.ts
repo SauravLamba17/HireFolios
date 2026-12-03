@@ -171,6 +171,9 @@ test("B: Do not rehire → red HR-only warning at intake lookup; the consent scr
   await expect(h.getByRole("checkbox", { name: /I have read this notice/ })).toBeVisible();
   const consentText = await h.locator("body").innerText();
   for (const hidden of ["Do not rehire", "Abusive", "HR only", "Cooldown"]) expect(consentText).not.toContain(hidden);
+  // HR takes the screen back (QA-101: until then every staff page of this browser shows only the hand-back screen)
+  await h.getByRole("button", { name: "I do not agree" }).click();
+  await h.getByRole("button", { name: "Cancel this candidate" }).click();
 });
 
 /** Adds another visit to a person (days ago, outcome, category, scorecards). */

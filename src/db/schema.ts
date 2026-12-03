@@ -200,6 +200,9 @@ export const sessions = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    // QA-101: the consent screen is turned to a candidate in this browser. Until HR unlocks it (password), every staff page
+    // and API of this session answers with the hand-back screen. Set / cleared by src/lib/candidate-screen.ts.
+    candidateScreenAt: ts("candidate_screen_at"),
   },
   (t) => [index("sessions_user_idx").on(t.userId)],
 );

@@ -71,6 +71,13 @@
       "when": 1796274949207,
       "tag": "0009_qa_notice_frozen",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796302219530,
+      "tag": "0010_candidate_screen_lock",
+      "breakpoints": true
     }
   ]
 }
