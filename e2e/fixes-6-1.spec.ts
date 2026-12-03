@@ -157,3 +157,48 @@ test("QA-101: the consent screen locks every tab of this browser (reload, open t
   await sql`update users set failed_sign_ins = 0 where id = ${who.hr.id}`;
 });
 
+test("QA-104: Joining soon lists only who is due (window from Settings), 50 per page, and counts the rest", async ({ browser }) => {
+  const [job] = await sql`select id from jobs where tenant_id = ${tenantId} limit 1`;
+  const [loc] = await sql`select id from locations where tenant_id = ${tenantId} limit 1`;
+  const [offer] = await sql`select id from stages where tenant_id = ${tenantId} and name = 'Offer'`;
+  const ist = (days: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + days * 864e5));
+  const add = async (n: number, name: string, joining: string | null, decidedDaysAgo: number) => {
+    const [c] = await sql`insert into candidates (tenant_id, full_name, mobile, date_of_birth, city, qualification, experience_months, search_text)
+      values (${tenantId}, ${name}, ${`7${String(Date.now()).slice(-6)}${String(n).padStart(3, "0")}`}, '1996-05-05', 'Mohali', 'B.Com', 12, ${name}) returning id`;
+    await sql`insert into applications (tenant_id, candidate_id, job_id, location_id, token, token_date, current_stage_id, outcome, client_request_id, decided_at, joining_date)
+      values (${tenantId}, ${c.id}, ${job.id}, ${loc.id}, ${`J-${n}`}, ${ist(-decidedDaysAgo)}, ${offer.id}, 'selected', ${crypto.randomUUID()}, ${new Date(Date.now() - decidedDaysAgo * 864e5)}, ${joining})`;
+  };
+  await add(1, `Due Soon ${run}`, ist(10), 3);
+  await add(2, `Due Overdue ${run}`, ist(-5), 40);
+  await add(3, `Due Undated ${run}`, null, 10);
+  await add(4, `Later Joiner ${run}`, ist(45), 5);
+  await add(5, `Old Undated ${run}`, null, 90);
+  const { p } = await browserAs(browser, who.admin);
+  await p.goto("/dashboard/joining");
+  const list = p.getByRole("list", { name: "Joining soon" });
+  await expect(list.getByRole("listitem").filter({ has: p.getByRole("link") })).toHaveCount(3);
+  for (const n of ["Due Soon", "Due Overdue", "Due Undated"]) await expect(list).toContainText(`${n} ${run}`);
+  await expect(p.getByTestId("joining-scope")).toContainText("3 due · 2 more selected visits are outside this window");
+  await expect(p.getByRole("link", { name: "candidate list, status Selected" })).toHaveAttribute("href", "/dashboard?status=selected");
+
+  // the window is a setting
+  await sql`insert into tenant_settings (tenant_id, key, value) values (${tenantId}, 'joining_window_days', '60'), (${tenantId}, 'joining_undated_days', '120')
+    on conflict (tenant_id, key) do update set value = excluded.value`;
+  await p.reload();
+  await expect(p.getByTestId("joining-scope")).toContainText("5 due");
+  await p.goto("/dashboard/settings/rediscovery");
+  await expect(p.getByRole("heading", { name: "Joining soon list" })).toBeVisible();
+  await expect(p.getByLabel("Joining within (days)")).toHaveValue("60");
+
+  // 50 per page
+  for (let i = 0; i < 50; i++) await add(100 + i, `Page Person ${String(i).padStart(2, "0")} ${run}`, ist(20), 2);
+  await p.goto("/dashboard/joining");
+  await expect(list.getByRole("listitem").filter({ has: p.getByRole("link") })).toHaveCount(50);
+  const pages = p.getByRole("navigation", { name: "Pages" });
+  await expect(pages).toContainText("1–50 of 55");
+  await pages.getByRole("link", { name: "Next →" }).click();
+  await expect(p).toHaveURL(/page=2$/);
+  await expect(list.getByRole("listitem").filter({ has: p.getByRole("link") })).toHaveCount(5);
+  await expect(pages).toContainText("51–55 of 55");
+});
+

@@ -6,13 +6,14 @@ type NumSpec = { kind: "number"; default: number; min: number; max: number; step
 type BoolSpec = { kind: "boolean"; default: boolean; label: string; help: string; group: Group };
 type TextSpec = { kind: "text"; default: string; max: number; label: string; help: string; group: Group; multiline?: boolean };
 type Spec = NumSpec | BoolSpec | TextSpec;
-export type Group = "intake" | "scores" | "contact" | "risk" | "bulk" | "weights" | "templates";
+export type Group = "intake" | "scores" | "contact" | "risk" | "joining" | "bulk" | "weights" | "templates";
 
 export const GROUPS: Record<Group, string> = {
   intake: "Intake",
   scores: "Scores and keep period",
   contact: "Contact and call-backs",
   risk: "Joining-risk hints",
+  joining: "Joining soon list",
   bulk: "Bulk hiring lists",
   weights: "How bulk lists are ranked (weights)",
   templates: "WhatsApp templates",
@@ -52,6 +53,9 @@ export const SETTINGS = {
   risk_joining_days: num(30, 0, 365, 1, "Joining more than (days) away", "Used by the joining date hint.", "risk"),
   risk_city_mismatch: bool(false, "Lives in another city", "Hint when the candidate's city is not the office city below (off by default)."),
   office_city: { kind: "text", default: "", max: 100, label: "Office city", help: "For the city hint. Empty: the hint stays off.", group: "risk" } satisfies TextSpec,
+  // QA-104: Joining soon lists only who is due; everyone else selected stays on the candidate list (Status: Selected)
+  joining_window_days: num(30, 1, 365, 1, "Joining within (days)", "People whose planned joining date is at most this many days away, or already past without being marked joined.", "joining"),
+  joining_undated_days: num(60, 1, 730, 1, "Selected in the last (days), no joining date", "People selected this recently who have no joining date yet. Older ones are on the candidate list (Status: Selected).", "joining"),
   bulk_recency_months: num(24, 1, 120, 1, "Look back (months)", "Bulk lists include people whose last visit is this recent.", "bulk"),
   bulk_over_budget_percent: num(10, 0, 100, 1, "Allowed over budget (%)", "Up to this much over the budget is listed lower with “+x% over budget”; more is left out (and counted).", "bulk"),
   rank_weight_budget: num(30, 0, 100, 1, "Budget fit", "Expected CTC within the budget.", "weights"),
