@@ -11,7 +11,10 @@ import { storage } from "@/lib/storage";
 import { FlowError, NotFoundError } from "@/lib/flow";
 import { eraseCandidateRows } from "@/lib/purge";
 import type { CorrectionData } from "@/lib/intake";
-import { APP_UTC_OFFSET, todayIST } from "@/lib/ist";
+import { APP_UTC_OFFSET, formatDateTimeIST, formatDayIST, todayIST } from "@/lib/ist";
+import { formatLpa } from "@/lib/money";
+import { OFFER_STATUS_LABELS, OUTCOME_LABELS, type DsrKind } from "@/lib/options";
+import { withdrawConsent } from "@/lib/rediscovery/actions";
 import { lpaToRupees } from "@/lib/money";
 import { primaryFirst } from "@/lib/rediscovery/summary";
 import { dsrDueAt } from "@/lib/retention";
@@ -21,7 +24,7 @@ import { audit } from "@/lib/staff";
 export async function createRequest(
   tx: Tx,
   staff: Staff,
-  input: { kind: "access" | "correction" | "erasure" | "grievance"; mobile: string | null; requesterName: string; requesterContact: string | null; receivedOn: string; notes: string | null },
+  input: { kind: DsrKind; mobile: string | null; requesterName: string; requesterContact: string | null; receivedOn: string; notes: string | null },
 ) {
   let candidateId: string | null = null;
   if (input.mobile) {
@@ -81,7 +84,19 @@ export async function eraseForRequest(tx: Tx, staff: Staff, id: string): Promise
   return keys;
 }
 
-/** Access request → ZIP of everything held about the candidate: data.json plus photos and CV files. */
+/** Withdrawal request → withdraw the talent-pool consent now (same action as on the profile) and complete the request. */
+export async function withdrawForRequest(tx: Tx, staff: Staff, id: string) {
+  const r = await lockRequest(tx, staff, id);
+  if (r.kind !== "withdraw_consent") throw new FlowError("Only a withdrawal request can withdraw consent.");
+  if (!r.candidateId) throw new FlowError("This request has no candidate linked.");
+  await withdrawConsent(tx, staff, r.candidateId, { day: todayIST() });
+  await tx
+    .update(dsrRequests)
+    .set({ status: "completed", resolvedAt: new Date(), handledBy: staff.id, resolution: r.resolution ?? "Talent-pool consent withdrawn." })
+    .where(eq(dsrRequests.id, id));
+}
+
+/** Access request → ZIP of everything held about the candidate: summary.txt (plain words, IST), data.json, photos and CV files. */
 export async function accessZip(staff: Staff, id: string): Promise<{ zip: Uint8Array; name: string }> {
   const [r] = await db.select().from(dsrRequests).where(and(eq(dsrRequests.id, id), eq(dsrRequests.tenantId, staff.tenantId)));
   if (!r) throw new NotFoundError("Request not found");
@@ -147,7 +162,32 @@ export async function accessZip(staff: Staff, id: string): Promise<{ zip: Uint8A
     consents: consentRows,
     files: files.map((f) => ({ file: `files/${f.kind}-${f.pageNo ?? 1}-${f.id.slice(0, 8)}.${extensionOf(f.type)}`, kind: f.kind })),
   };
-  const out: Record<string, Uint8Array> = { "data.json": strToU8(JSON.stringify(data, null, 2)) };
+  // QA-043: a plain-text summary a candidate can read (IST dates, words instead of codes); data.json has everything
+  const day = (d: string | null) => (d ? formatDayIST(d) : "—");
+  const when = (d: Date | null) => (d ? formatDateTimeIST(d) : "—");
+  const summary = [
+    "Your data held by this recruitment system",
+    `Exported ${formatDateTimeIST(new Date())} (India time). Money is per year.`,
+    "",
+    `Name: ${c.fullName}`,
+    `Mobile: ${c.mobile}`,
+    `Email: ${c.email ?? "—"}`,
+    `Date of birth: ${day(c.dateOfBirth)}`,
+    `City: ${c.city ?? "—"}`,
+    `Education: ${c.qualification ?? "—"}`,
+    `Experience: ${c.experienceMonths === null ? "—" : `${Math.floor(c.experienceMonths / 12)} years ${c.experienceMonths % 12} months`}`,
+    `Current / expected salary: ${formatLpa(c.currentCtc) ?? "—"} / ${formatLpa(c.expectedCtc) ?? "—"}`,
+    `Skills: ${[...c.certifications, ...c.ehrSoftware, ...c.codingSpecialties, c.skills].filter(Boolean).join(", ") || "—"}`,
+    "",
+    "Visits:",
+    ...visits.map((v) => `- ${day(v.day)}, token ${v.token}, ${v.position}: ${OUTCOME_LABELS[v.outcome] ?? v.outcome}${v.rejectReason ? ` (${v.rejectReason})` : ""}${v.offerStatus ? `, offer ${OFFER_STATUS_LABELS[v.offerStatus] ?? v.offerStatus}` : ""}; kept until ${when(v.deleteDataAfter)}`),
+    "",
+    "Consents:",
+    ...consentRows.map((k) => `- ${when(k.acceptedAt)}: notice ${k.noticeVersion}${k.talentPool ? ", talent pool" : ""}${k.whatsapp ? ", WhatsApp" : ""}${k.withdrawnAt ? `; withdrawn ${when(k.withdrawnAt)}` : ""}`),
+    "",
+    `Interview rounds: ${rounds.length}. Files: ${files.length} (in the files folder).`,
+  ].join("\r\n");
+  const out: Record<string, Uint8Array> = { "summary.txt": strToU8(summary), "data.json": strToU8(JSON.stringify(data, null, 2)) };
   for (const [i, f] of files.entries()) {
     const bytes = await storage().get(f.key); // a storage outage fails the export (never a ZIP silently missing files)
     if (bytes) out[data.files[i].file] = bytes;

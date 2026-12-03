@@ -5,7 +5,7 @@ import { FlowError, NotFoundError } from "@/lib/flow";
 import { firstIssue, Mobile } from "@/lib/intake";
 import { todayIST } from "@/lib/ist";
 import { publish } from "@/lib/live";
-import { createRequest, eraseForRequest, updateRequest } from "@/lib/privacy";
+import { createRequest, eraseForRequest, updateRequest, withdrawForRequest } from "@/lib/privacy";
 import { unlinkAll } from "@/lib/purge";
 import { requireStaffApi } from "@/lib/session";
 
@@ -20,7 +20,7 @@ const optText = (max: number) =>
 const Action = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create"),
-    kind: z.enum(["access", "correction", "erasure", "grievance"], "Choose the kind of request"),
+    kind: z.enum(["access", "correction", "erasure", "withdraw_consent", "grievance"], "Choose the kind of request"),
     mobile: z.union([z.literal(""), Mobile]).nullable().transform((v) => v || null),
     requesterName: z.string("Enter who asked").trim().min(2, "Enter who asked").max(100),
     requesterContact: optText(200),
@@ -29,6 +29,7 @@ const Action = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("update"), id, status: z.enum(["open", "in_progress", "completed", "rejected"]), resolution: optText(2000) }),
   z.object({ action: z.literal("erase"), id }),
+  z.object({ action: z.literal("withdraw"), id }), // QA-043: a withdrawal request, acted on from here
 ]);
 
 // Rights requests (admin, HR): log, update, and erase now. Access downloads are GET /api/privacy/[id]/export.
@@ -49,5 +50,6 @@ export async function POST(req: Request) {
       throw e;
     }
   }
+  if (a.action === "withdraw") return act(staff, (tx) => withdrawForRequest(tx, staff, a.id));
   return act(staff, async (tx): Promise<unknown> => (a.action === "create" ? createRequest(tx, staff, a) : updateRequest(tx, staff, a.id, a)));
 }

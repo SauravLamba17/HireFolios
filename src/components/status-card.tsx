@@ -37,10 +37,20 @@ export async function StatusCard({ tenantId }: { tenantId: string }) {
       ok: Boolean(purge) && Date.now() - purge.at.getTime() < DAY,
     },
   ];
+  const problems = items.filter((i) => !i.ok);
+  // QA-050: one line (the candidate list stays above the fold); a problem is named in that line, the details open on click
   return (
-    <section className="card p-4" aria-labelledby="status-h">
-      <h2 id="status-h" className="mb-3 text-base font-semibold">Server status <span className="font-normal text-slate-500">· version {s.version}</span></h2>
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <details className={`card p-4 ${problems.length ? "border-amber-300" : ""}`} data-testid="status-card">
+      <summary className="cursor-pointer text-base font-semibold">
+        Server status:{" "}
+        {problems.length ? (
+          <span className="text-amber-950">needs attention: {problems.map((p) => `${p.label} (${p.value})`).join(", ")}</span>
+        ) : (
+          "all OK"
+        )}{" "}
+        <span className="font-normal text-slate-500">· version {s.version}</span>
+      </summary>
+      <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {items.map((i) => (
           <div key={i.label} className={`rounded-lg p-3 ${i.ok ? "bg-green-50" : "bg-amber-50"}`} data-testid={`status-${i.label}`}>
             <dt className="text-sm text-slate-600">{i.label}</dt>
@@ -51,6 +61,6 @@ export async function StatusCard({ tenantId }: { tenantId: string }) {
           </div>
         ))}
       </dl>
-    </section>
+    </details>
   );
 }

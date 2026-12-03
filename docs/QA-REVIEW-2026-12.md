@@ -533,7 +533,7 @@ repeating the reviewer's steps in a headed Chrome with the same role(s), in the 
 | QA-018 | fixed | Position and Yes/No answers are one Tab stop each; arrow keys move and choose | Keyboard run |
 | QA-020 | fixed | One source of truth `dayTotals()` (src/lib/reports.ts) for the board's end-of-day summary and the day Excel, with Reports' meaning of "Selected" (selected + joined + offer declined); every outcome has a bucket and the buckets add up to the walk-ins | Day with selected, joined, offer declined, no-show, 9 waiting: board, day Excel and Reports all "14 walk-ins, 4 selected", buckets 9+2+1+1+1 = 14. Unit test, e2e drive spec. 107 → A4-QA020-end-of-day-summary |
 | QA-033 | fixed | All-zero ranking weights refused ("At least one ranking weight must be above 0…") | Unit test |
-| QA-046 (part) | partly | Day Excel: real header row ("Day", "02 Dec 2026"), labels as on the board. Candidate export columns: see Group C | Excel read back |
+| QA-046 (part) | partly (completed in Group C) | Day Excel: real header row ("Day", "02 Dec 2026"), labels as on the board. **Left after Group A:** the candidate export still had no reject reason, reject category, average interview score or source column. Group C added all four, so nothing of QA-046 is left | Excel read back |
 
 ### Group B — before go-live
 
@@ -555,3 +555,44 @@ New issues found while fixing Group B (written down before fixing):
 | N8 Esc-back on the intake never asked; the app dialog closed the moment it opened | Minor | the dialog opened inside the Esc keydown, and Chrome applied Esc's default (close) to it; the old test passed only because Playwright dismisses `confirm()` silently | `preventDefault()` before opening | e2e intake (dialog appears, Stay keeps values), demo |
 | N6 keyboard-intake e2e "No webcam found" at the photo step (4 of 7 runs) | test environment | headless Chrome 158 drops its fake webcams for the rest of the process (`getUserMedia` OK, 0.13 s later `enumerateDevices` → 0 cameras); proven with a logging probe, 21 passes. A retry first added to camera.tsx was reverted (not an app cause) | e2e photo step uses the upload when the app says the webcam is gone, and logs it | full suite 58 passed |
 | N9 / N10 test fixtures | test only | drive.spec read the seed tenant's notice version; qa-fixes cleanup order | own tenant's version; cleanup order | specs pass |
+
+### Group C — quick wins and the remaining minor / cosmetic findings
+
+| QA ID | Result | What changed | How re-tested |
+|---|---|---|---|
+| QA-032 | fixed | Candidates: "Why not hired" (reject category, on the same visit as the date range) and "Interview score from" (average of 5; the tenant's "strong" threshold offered first) filters. Reports: each "Why we didn't hire" category opens those candidates; "Rejected for cost with an interview score of 3.5 or more →". Suggestions: one card per person with every suggested tag in it | e2e qa-fixes QA-032 (Reports → category link → list; unknown category finds nobody); headed demo |
+| QA-037 | fixed | Lists: "Confirm all in this list (n sample)" and "Save all changes (n)" (one transaction, same rules as one Save, audited `option_item.confirm_all` / `save_all` with counts). Admin home: "Setup: x of 7 done" checklist from real rows (company, open position, required score per round, lists, own notice, HR + interviewer accounts, rediscovery settings), one line until opened. Settings tabs in setup order (Company first) | e2e qa-fixes QA-037 (confirm all → 0 sample rows; two edits → "Saved 2 changes."; checklist) |
+| QA-026 | fixed | After "Submit and free the panel": "D-001: Rejected — saved. The panel is free." The error message clears as soon as the form changes; the interviewer's cost box says "Cost details (optional)" | headed (interviewer) |
+| QA-021 | fixed | Lobby TV: "Now calling" only while that candidate is still with the room, never after End of day. Live screens: while the stream is down they refresh only when the server answers (a failed refresh made the browser load the page itself, which is Chrome's error page); the TV shows a small "Reconnecting…" note, the board / interviewer badge "Reconnecting… the server is not answering" | headed: server stopped → screens keep the last view with "Reconnecting…", come back by themselves; e2e drive (TV now calling / previous) |
+| QA-033 (C5) | fixed in Group A | All-zero ranking weights refused; each weight is range-checked | unit test |
+| QA-010 | fixed | The mobile box is uncontrolled (React no longer wipes digits typed before the page finished loading), read on mount, kept in step with the state | headed |
+| QA-014 | fixed | "Check and save" also shows date of birth, city, experience, CTC now / expected, notice period, night shift / voice | e2e intake |
+| QA-015 | fixed (Hindi line: native review) | Token screen: a Hindi line, "Print token slip" (token, position, date; no name or mobile), "Keep 1 more minute" | headed |
+| QA-016 | fixed | Cooldown warning only for skill rejections (a rejection without a category, from before categories, still counts) | e2e intake cooldown test |
+| QA-017 | fixed | A returning candidate's "How did they hear about us?" is pre-filled from the last visit (if still in use); HR can change it | e2e intake (returning candidate) |
+| QA-022 | fixed | Deactivating a staff member closes their open panels (a candidate in the room goes back to the queue) and pings the live screens | headed |
+| QA-023 | fixed | End of day records which panels it closed (ids in its audit entry); Reopen brings those back as Available (interviewer still active) | headed |
+| QA-024 | fixed | "Add a panel" is folded when the day already has panels (stays open while adding several) | e2e drive (two panels in a row) |
+| QA-025 | fixed | Manual pick list: token · name · position | headed |
+| QA-027 | fixed | The setup checklist names interview rounds with no required score; new tenants' first sample criterion is required | checklist |
+| QA-029 | fixed | "Mark joined" only with an Accepted offer (server rule `canMarkJoined`); the confirmation names the planned joining date when the joined date is earlier and says it can't be undone | unit test, e2e phase3 |
+| QA-030 | fixed | "Why did they decline?" lists only non-skill / neutral categories; "Good but high cost" needs asked > offered / budget when both are known | unit tests |
+| QA-031 | fixed | Joining soon: "Offered 3.4 LPA" | headed |
+| QA-034 | fixed | Bulk rows "Score 93 / 100"; "List built …" only once a list is built; the push name starts empty, with the suggested name one click away | e2e rediscovery (push named by HR) |
+| QA-035 | fixed | Call-backs leave out people in the building today (visit in progress); after a withdrawal the profile says "Consent withdrawn …: no call-backs" (no stale "Call-back set.", no form); "Mark contacted" defaults to Call and a likely purpose | headed |
+| QA-036, QA-038 | fixed in Group B | confirmations | — |
+| QA-040 | fixed | A page the role can't use redirects with `?notAllowed=1` and the start page says "That page is not part of your role…" (never on the lobby TV) | e2e staff + qa-fixes |
+| QA-041 | partly | Audit viewer: details as "key: value", records linked ("open") instead of raw UUIDs; CSV in IST with names (ids kept as the last column); two-factor switched on / off audited. **Left:** `settings.update` still lists changed keys without old → new values, and wrong two-factor codes are not audited (no user is known at that point; the plugin's own lockout counts them) | unit test, e2e phase3 audit CSV |
+| QA-042 | fixed | The retention card says when the deletion job is off on this server (PURGE_JOB=off) and names who is due in the next 7 days (up to 20, linked) | headed |
+| QA-043 (C7) | fixed | "Withdrawal of consent" request kind with "Withdraw consent now" (same action as on the profile, completes the request). Kinds shown with their labels (they were raw codes: the labels came from a client module the server page could not read). A joined employee's erasure request says so instead of asking for ERASE. The access ZIP has a plain-text summary.txt (IST dates, words) besides data.json | e2e phase3 (erasure, access), headed |
+| QA-044 | fixed | Company → Token prefix explains that a new prefix applies from the next token and the day's numbering carries on | headed |
+| QA-045 | fixed | Change-password has its own per-address limit (30 a minute; the plugin default was 3 per 10 s) | headed |
+| QA-046 | fixed | Candidate export: reject reason, why not hired, average score (of 5), how they heard | unit test (columns) |
+| QA-047 | fixed | Reports: "Reports cover up to 1 year", and when a longer range was asked "The start was moved to …"; the chart's end labels carry the year | headed |
+| QA-048 | fixed (message) | After too many wrong codes the plugin refuses every code for that sign-in (`TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE`, read in its source) or locks two-factor for 15 minutes: the sign-in page now says so instead of "not right or already used" | code read; not re-run (it burns recovery codes) |
+| QA-050 | fixed | Candidates page: the Setup and Server status cards fold to one line (status opens itself when something needs attention), filters beyond the search box sit under "More filters" (open when one is in use); from 1536 px the header and pages use more width and names truncate later | screenshots 1366 / 1920 |
+| QA-052 | fixed | A locked account answers a wrong password exactly like any wrong password; only the right password learns about the lock (and the attempt is not counted again) | e2e security (wrong while locked → "Wrong email or password"; right → locked) |
+| QA-053 | partly | `/api/health` no longer gives exact free bytes (0.1 GB only). **Left:** version and storage driver stay public because the install / update / restore scripts and the AWS checklist read them; a minimal public answer needs those scripts changed together | e2e security |
+| QA-054 | fixed | A consent recorded later by HR shows "— (recorded by HR)" instead of a language nobody chose | headed |
+| QA-028 | deferred | Drive board 1.7–1.85 s / Joining soon 1.6 s with 10,000 candidates. Needs a measured profiling session on a 10,000-candidate tenant before changing the board's queries (the board re-reads on every live ping, so a blind change risks the drive day). Next phase | — |
+| QA-019 | deferred | Current employer, designation, alternate mobile, locality: new personal-data fields change what the privacy notice lists (legal review) and the intake, correction and export screens. Product decision first | — |

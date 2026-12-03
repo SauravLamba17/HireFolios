@@ -116,3 +116,12 @@ describe("score change", () => {
     expect(scoreChange([v([]), v([round("HR screen", 4)])])).toBeNull();
   });
 });
+
+describe("QA-030: high cost only when they asked for more", () => {
+  it("asked below the offer: no high-cost suggestion; unknown figures: still suggested", () => {
+    const below = suggest(input(visit({ outcome: "offer_declined", cost: { expected: 330000, budget: 340000 } })));
+    expect(below.suggestions.map((s) => s.tag)).not.toContain("high_cost");
+    const unknown = suggest(input(visit({ cost: { expected: null, budget: null } })));
+    expect(unknown.suggestions.map((s) => s.tag)).toContain("high_cost");
+  });
+});

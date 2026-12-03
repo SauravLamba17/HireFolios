@@ -66,7 +66,7 @@ export async function Header({ staff }: { staff: Staff }) {
   const nav = staff.mustChangePassword ? null : headerNav(staff.role);
   return (
     <header className="border-b border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 lg:flex-nowrap" data-testid="header-row">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 lg:flex-nowrap 2xl:max-w-7xl" data-testid="header-row">
         <Link href="/" className="flex h-12 shrink-0 items-center pr-2 text-xl font-semibold tracking-tight text-blue-800" title={brand.name}>
           <span className="sm:hidden">{brand.shortName}</span>
           <span className="hidden sm:inline">{brand.name}</span>
@@ -85,7 +85,7 @@ export async function Header({ staff }: { staff: Staff }) {
           <Link href="/" className="flex h-12 min-w-0 shrink items-center gap-2 rounded-lg px-1" title={company.name}>
             {/* eslint-disable-next-line @next/next/no-img-element -- private file behind the session cookie */}
             {company.logoUrl && <img src={company.logoUrl} alt="" className="h-8 max-w-16 shrink-0 object-contain" />}
-            <span className="max-w-32 truncate text-sm font-medium text-slate-600" data-testid="header-company">{company.shortName}</span>
+            <span className="max-w-32 truncate text-sm font-medium text-slate-600 2xl:max-w-64" data-testid="header-company">{company.shortName}</span>
           </Link>
           <UserMenu name={staff.name} role={ROLE_LABELS[staff.role]} />
         </div>

@@ -44,6 +44,11 @@ export function InterviewForm({ applicationId, token, criteria, reasons, expecte
   const [cost, setCost] = useState<{ expectedLpa: number | null; budgetLpa: number | null }>({ expectedLpa, budgetLpa: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // QA-026: a message about the form goes away as soon as the form changes
+  const clear = <T,>(set: (v: T) => void) => (v: T) => {
+    setError(null);
+    set(v);
+  };
   const missing = criteria.filter((c) => c.required && !scores[c.label]).map((c) => c.label);
 
   async function submit() {
@@ -58,7 +63,9 @@ export function InterviewForm({ applicationId, token, criteria, reasons, expecte
     });
     setBusy(false);
     if (err) return setError(err);
-    router.refresh(); // panel is free again; the next candidate appears when HR assigns one
+    // QA-026: say what was saved; the panel is free again and the next candidate appears when HR assigns one
+    router.replace(`/interview?saved=${encodeURIComponent(`${token}:${decision}`)}`);
+    router.refresh();
   }
 
   return (
@@ -79,7 +86,10 @@ export function InterviewForm({ applicationId, token, criteria, reasons, expecte
                 role="radio"
                 aria-checked={scores[c.label] === n}
                 aria-label={`${c.label}: ${n}`}
-                onClick={() => setScores((s) => ({ ...s, [c.label]: n }))}
+                onClick={() => {
+                  setError(null);
+                  setScores((s) => ({ ...s, [c.label]: n }));
+                }}
                 className={`h-12 w-12 rounded-lg border text-lg font-semibold ${scores[c.label] === n ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white"}`}
               >
                 {n}
@@ -107,7 +117,7 @@ export function InterviewForm({ applicationId, token, criteria, reasons, expecte
               type="button"
               role="radio"
               aria-checked={decision === v}
-              onClick={() => setDecision(v)}
+              onClick={() => clear(setDecision)(v)}
               className={`h-14 rounded-lg border text-lg font-semibold ${decision === v ? `${on} text-white` : "border-slate-300 bg-white"}`}
             >
               {label}
@@ -116,7 +126,7 @@ export function InterviewForm({ applicationId, token, criteria, reasons, expecte
         </div>
       </div>
       {decision === "reject" && (
-        <RejectReasonFields id="reason" reasons={reasons} value={reason} onChange={setReason} expectedLpa={expectedLpa} onCost={setCost} />
+        <RejectReasonFields id="reason" reasons={reasons} value={reason} onChange={clear(setReason)} expectedLpa={expectedLpa} onCost={setCost} costLegend="Cost details (optional)" />
       )}
       {error && <p role="alert" className="alert-error">{error}</p>}
       <button type="button" disabled={busy} onClick={submit} className="btn btn-primary h-14 w-full text-lg">

@@ -9,6 +9,14 @@ import { parseRange } from "@/lib/reports";
 export const AUDIT_PAGE = 100;
 export const AUDIT_CSV_MAX = 50_000;
 
+/** QA-041: "key: value · key: value" instead of raw JSON (meta holds ids, codes and counts only). */
+export const metaText = (meta: unknown) =>
+  meta && typeof meta === "object" ? Object.entries(meta as Record<string, unknown>).map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : "";
+
+/** Where an audited record can be opened (candidate profile, staff list, privacy requests). */
+export const entityLink = (type: string, id: string | null) =>
+  !id ? null : type === "candidate" ? `/dashboard/candidates/${id}` : type === "user" ? "/dashboard/users" : type === "dsr_request" ? "/dashboard/privacy" : null;
+
 export type AuditFilters = { from: string; to: string; action: string | null; actor: string | null; page: number };
 
 export function parseAuditFilters(q: Record<string, string | undefined>): AuditFilters {

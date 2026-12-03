@@ -31,6 +31,7 @@ export async function GET(req: Request) {
         stage: stages.name,
         outcome: applications.outcome,
         rejectReason: applications.rejectReason,
+        source: applications.source,
       })
       .from(applications)
       .innerJoin(jobs, eq(jobs.id, applications.jobId))
@@ -44,7 +45,8 @@ export async function GET(req: Request) {
       .where(and(eq(candidateFiles.tenantId, tenantId), eq(candidateFiles.candidateId, c.id), eq(candidateFiles.kind, "photo"), isNull(candidateFiles.deletedAt)))
       .orderBy(desc(candidateFiles.createdAt))
       .limit(1),
-    // Rejected at a visit less than cooldown_days ago.
+    // Rejected at a visit less than cooldown_days ago, for a skill reason (QA-016: cost, notice, shift, a filled seat… are
+    // people Rediscovery wants back; a rejection without a category, from before categories, still counts).
     db
       .select({ until: sql<string>`(${applications.tokenDate} + ${tenants.cooldownDays})::text`, reason: applications.rejectReason })
       .from(applications)
@@ -55,6 +57,8 @@ export async function GET(req: Request) {
           eq(applications.candidateId, c.id),
           eq(applications.outcome, "rejected"),
           sql`${applications.tokenDate} + ${tenants.cooldownDays} > ${todayIST()}::date`,
+          sql`(${applications.rejectCategory} is null or exists (select 1 from option_items o where o.tenant_id = ${applications.tenantId}
+            and o.list = 'reject_category' and o.code = ${applications.rejectCategory} and o.kind = 'skill'))`,
         ),
       )
       .orderBy(desc(applications.tokenDate))
@@ -89,6 +93,7 @@ export async function GET(req: Request) {
       voiceProcess: c.voiceProcess,
       typingWpm: c.typingWpm,
       lastJobId: visits[0]?.jobId ?? null,
+      lastSource: visits[0]?.source ?? null, // QA-017: offered again, HR can change it
     },
     visits: visits.map((v) => ({ token: v.token, day: v.day, job: v.job, stage: v.stage, outcome: v.outcome, rejectReason: v.rejectReason })),
     today: today ? { token: today.token, job: today.job } : null,

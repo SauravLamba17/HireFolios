@@ -300,3 +300,51 @@ test("QA-009: leaving a half-typed intake asks (app dialog); coming back offers 
   await expect(p.getByRole("textbox", { name: "Mobile number" })).toBeVisible();
   await expect(p.getByTestId("intake-draft")).toHaveCount(0);
 });
+
+test("QA-037: Lists: confirm a whole list, save several changes at once; admin setup checklist", async () => {
+  const a = pages.admin;
+  await a.goto("/dashboard/settings/lists");
+  const sources = a.locator("section", { has: a.getByRole("heading", { name: "Sources", exact: true }) });
+  const samples = (await sql`select count(*)::int as n from option_items where tenant_id = ${tenantId} and list = 'source' and sample`)[0].n;
+  expect(samples).toBeGreaterThan(0);
+  await sources.getByRole("button", { name: /Confirm all in this list/ }).click();
+  await expect(sources.getByRole("status")).toContainText(`Confirmed ${samples} item`);
+  expect((await sql`select count(*)::int as n from option_items where tenant_id = ${tenantId} and list = 'source' and sample`)[0].n).toBe(0);
+
+  const langs = a.locator("section", { has: a.getByRole("heading", { name: "Languages", exact: true }) });
+  const boxes = langs.getByRole("list").getByRole("textbox", { name: "Name" });
+  await boxes.nth(0).fill(`Hindi ${run}`);
+  await boxes.nth(1).fill(`English ${run}`);
+  await langs.getByRole("button", { name: "Save all changes (2)" }).click();
+  await expect(langs.getByRole("status")).toContainText("Saved 2 changes.");
+  const saved = await sql`select label from option_items where tenant_id = ${tenantId} and list = 'language' and label like ${`%${run}`}`;
+  expect(saved.map((r) => r.label).sort()).toEqual([`English ${run}`, `Hindi ${run}`]);
+
+  await a.goto("/dashboard");
+  const setup = a.getByTestId("setup-checklist");
+  await expect(setup).toContainText(/Setup: \d of 7 done/);
+  await setup.getByText(/open the checklist/).click();
+  await expect(setup.getByRole("link", { name: /privacy notice published/ })).toBeVisible();
+});
+
+test("QA-032: candidates by why-not-hired (from Reports); QA-040: a page the role can't use says so", async () => {
+  const p = pages.hr;
+  const mobile = rnd();
+  await toConsent(p, mobile, `Costly ${run}`);
+  await toSave(p);
+  await p.getByRole("button", { name: "Save and get token" }).click();
+  await expect(p.getByTestId("token")).toBeVisible();
+  await sql`update applications set outcome = 'rejected', reject_reason = 'Salary expectation', reject_category = 'cost', decided_at = now()
+    where candidate_id = (select id from candidates where mobile = ${mobile} and tenant_id = ${tenantId})`;
+
+  await p.goto("/dashboard/reports");
+  await p.getByRole("table", { name: "Why we didn't hire" }).getByRole("link").first().click();
+  await expect(p).toHaveURL(/why=cost/);
+  await expect(p.getByRole("link", { name: `Costly ${run}` })).toBeVisible();
+  await p.goto("/dashboard?why=no_show_reason_that_does_not_exist");
+  await expect(p.getByRole("link", { name: `Costly ${run}` })).toHaveCount(0);
+
+  await p.goto("/dashboard/settings");
+  await expect(p).toHaveURL(/notAllowed=1/);
+  await expect(p.getByTestId("not-allowed")).toBeVisible();
+});

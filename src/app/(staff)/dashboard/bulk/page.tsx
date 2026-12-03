@@ -137,15 +137,16 @@ export default async function BulkPage({ searchParams }: Props) {
                     </p>
                     <p className="text-sm text-slate-800" data-testid="why">{r.ranked.why}</p>
                   </div>
-                  <span className="rounded-lg bg-slate-100 px-2 py-1 text-sm font-semibold" title="Ranking score (0–100)">{r.ranked.score}</span>
+                  <span className="rounded-lg bg-slate-100 px-2 py-1 text-sm font-semibold">Score {r.ranked.score} / 100</span>
                 </li>
               ))}
             </ol>
           )}
           {result.rows.length > SHOW && <p className="text-sm text-slate-600">Showing the top {SHOW}. Narrow the criteria to see others.</p>}
+          {/* QA-034: only once a list has been built */}
+          <p className="text-sm text-slate-500">List built {formatDayIST(todayIST())}; it changes as people are contacted, tagged or hired.</p>
         </>
       )}
-      <p className="text-sm text-slate-500">List built {formatDayIST(todayIST())}; it changes as people are contacted, tagged or hired.</p>
     </div>
   );
 }

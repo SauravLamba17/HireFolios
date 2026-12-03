@@ -28,6 +28,9 @@ export const CandidateFilters = z.object({
   night: yes,
   voice: yes,
   pool: yes,
+  // QA-032: why a visit did not end in a hire (reject category code) and a minimum average interview score (of 5)
+  why: z.string().trim().regex(/^[a-z0-9_]{1,60}$/).optional().catch(undefined),
+  score: z.coerce.number().min(1).max(5).optional().catch(undefined),
   page: z.coerce.number().int().min(1).max(10_000).catch(1),
 });
 export type Filters = z.output<typeof CandidateFilters>;
@@ -90,6 +93,7 @@ export function candidateWhere(f: Filters, tenantId: string): SQL {
   if (f.job) visit.push(sql`a.job_id = ${f.job}`);
   if (f.from) visit.push(sql`a.token_date >= ${f.from}`);
   if (f.to) visit.push(sql`a.token_date <= ${f.to}`);
+  if (f.why) visit.push(sql`a.reject_category = ${f.why}`);
   if (visit.length) {
     where.push(sql`exists (select 1 from applications a where a.tenant_id = c.tenant_id and a.candidate_id = c.id and ${sql.join(visit, sql` and `)})`);
   }
@@ -99,6 +103,10 @@ export function candidateWhere(f: Filters, tenantId: string): SQL {
   if (f.night) where.push(sql`c.night_shift_ok`);
   if (f.voice) where.push(sql`c.voice_process`);
   if (f.pool) where.push(sql`lk.talent_pool and lk.withdrawn_at is null`);
+  if (f.score !== undefined) {
+    where.push(sql`(select avg(sc.overall) from scorecards sc join applications a on a.id = sc.application_id
+      where a.tenant_id = c.tenant_id and a.candidate_id = c.id and sc.overall is not null) >= ${f.score}`);
+  }
   return sql.join(where, sql` and `);
 }
 
@@ -130,6 +138,11 @@ export type CandidateRow = {
   stage: string | null;
   talent_pool: boolean;
   photo_id: string | null;
+  // QA-046: for the export (the visit that describes the person now, and their average interview score)
+  reject_reason: string | null;
+  reject_category: string | null;
+  source: string | null;
+  avg_score: number | null;
   total: number;
 };
 
@@ -144,10 +157,13 @@ export async function searchCandidates(f: Filters, tenantId: string, opts: { all
            c.night_shift_ok, c.voice_process,
            la.token, la.token_date::text as token_date, la.outcome, j.title as job, s.name as stage,
            coalesce(lk.talent_pool and lk.withdrawn_at is null, false) as talent_pool,
-           ph.id as photo_id, count(*) over ()::int as total
+           ph.id as photo_id, la.reject_reason, la.reject_category, la.source,
+           (select round(avg(sc.overall)::numeric, 1)::float from scorecards sc join applications a2 on a2.id = sc.application_id
+             where a2.tenant_id = c.tenant_id and a2.candidate_id = c.id and sc.overall is not null) as avg_score,
+           count(*) over ()::int as total
     from candidates c
     left join lateral (
-      select a.token, a.token_date, a.outcome, a.job_id, a.current_stage_id from applications a
+      select a.token, a.token_date, a.outcome, a.job_id, a.current_stage_id, a.reject_reason, a.reject_category, a.source from applications a
       where a.tenant_id = c.tenant_id and a.candidate_id = c.id
       order by ${PRIMARY_VISIT_ORDER} limit 1
     ) la on true

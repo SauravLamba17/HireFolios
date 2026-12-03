@@ -46,8 +46,8 @@ export default async function JoiningPage() {
                   <span className="text-slate-600">{r.mobile} · {r.job}</span>
                 </p>
                 <p className="text-sm text-slate-700">
-                  {r.offerStatus ? `Offer ${OFFER_STATUS_LABELS[r.offerStatus].toLowerCase()}` : "Selected, no offer recorded"}
-                  {r.offeredCtc !== null && ` at ${formatLpa(r.offeredCtc)}`}
+                  {r.offerStatus ? OFFER_STATUS_LABELS[r.offerStatus] : "Selected, no offer recorded"}
+                  {r.offeredCtc !== null && ` ${formatLpa(r.offeredCtc)}`}
                   {r.joiningDate ? ` · joining ${formatDayIST(r.joiningDate)}` : " · no joining date"}
                 </p>
                 {h.length ? (

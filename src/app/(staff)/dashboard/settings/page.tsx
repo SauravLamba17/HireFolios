@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, jobs, locations, rejectReasons, stages, tenants } from "@/db/schema";
+import { auditLog, candidates, jobs, locations, rejectReasons, stages, tenants } from "@/db/schema";
+import { config } from "@/lib/config";
 import { formatDateTimeIST } from "@/lib/ist";
 import { activeLabels } from "@/lib/lists";
 import { getOptionLists } from "@/lib/lists-db";
@@ -58,6 +59,11 @@ export default async function SettingsPage() {
     planPurge(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), staff.tenantId),
     getOptionLists(staff.tenantId),
   ]);
+  // QA-042: who is due (names link to the profile; at most 20) and whether the job runs on this server at all
+  const dueIds = (preview[0]?.candidates ?? []).slice(0, 20);
+  const due = dueIds.length
+    ? await db.select({ id: candidates.id, name: candidates.fullName }).from(candidates).where(and(eq(candidates.tenantId, staff.tenantId), inArray(candidates.id, dueIds)))
+    : [];
   return (
     <div className="space-y-8">
       <SettingsManager jobs={jobRows} locations={locationRows} certifications={activeLabels(lists, "certification")} />
@@ -72,6 +78,8 @@ export default async function SettingsPage() {
         photoRetentionDays={tenant.photo}
         dataRetentionDays={tenant.data}
         preview={{ photos: preview[0]?.photos.length ?? 0, candidates: preview[0]?.candidates.length ?? 0 }}
+        due={due}
+        jobOn={config().PURGE_JOB !== "off"}
         lastRun={lastRun ? formatDateTimeIST(lastRun.at) : null}
         noticeOutdated={await noticeOutdated(staff.tenantId)}
       />

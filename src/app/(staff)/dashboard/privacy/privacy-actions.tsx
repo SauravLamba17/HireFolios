@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { askConfirm } from "@/components/confirm-dialog";
+import { DSR_KINDS as KINDS } from "@/lib/options";
 import { send } from "@/lib/send";
 
 function usePost() {
@@ -26,7 +27,6 @@ function usePost() {
   return { busy, post, box };
 }
 
-export const KINDS = { access: "Access (a copy of their data)", correction: "Correction", erasure: "Erasure (delete their data)", grievance: "Grievance" } as const;
 
 export function NewRequest({ today }: { today: string }) {
   const { busy, post, box } = usePost();
@@ -86,7 +86,7 @@ export function NewRequest({ today }: { today: string }) {
   );
 }
 
-export function RequestActions({ id, kind, status, resolution, hasCandidate }: { id: string; kind: string; status: string; resolution: string | null; hasCandidate: boolean }) {
+export function RequestActions({ id, kind, status, resolution, hasCandidate, joined = false }: { id: string; kind: string; status: string; resolution: string | null; hasCandidate: boolean; joined?: boolean }) {
   const { busy, post, box } = usePost();
   return (
     <div className="space-y-2">
@@ -113,7 +113,29 @@ export function RequestActions({ id, kind, status, resolution, hasCandidate }: {
         {kind === "access" && hasCandidate && (
           <a href={`/api/privacy/${id}/export`} className="btn btn-secondary h-10">Download their data (ZIP)</a>
         )}
-        {kind === "erasure" && hasCandidate && status !== "completed" && (
+        {/* QA-043: a joined employee is not erased here: say so before anyone types ERASE */}
+        {kind === "erasure" && hasCandidate && status !== "completed" && joined && (
+          <p className="text-sm text-slate-700">This person joined as an employee: their records are handled by HR, not erased here.</p>
+        )}
+        {kind === "withdraw_consent" && hasCandidate && status !== "completed" && (
+          <button
+            type="button"
+            disabled={busy}
+            className="btn btn-secondary h-10"
+            onClick={async () => {
+              const ok = await askConfirm({
+                title: "Withdraw their consent now?",
+                message: "They leave the talent pool, bulk lists and call-backs, and the normal deletion dates start from today. The request is marked completed.",
+                confirmLabel: "Withdraw consent",
+                danger: true,
+              });
+              if (ok) void post({ action: "withdraw", id }, "Consent withdrawn. The request is marked completed.");
+            }}
+          >
+            Withdraw consent now
+          </button>
+        )}
+        {kind === "erasure" && hasCandidate && status !== "completed" && !joined && (
           <button
             type="button"
             disabled={busy}

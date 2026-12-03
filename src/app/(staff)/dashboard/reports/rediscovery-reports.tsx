@@ -1,5 +1,6 @@
 // Phase 3.6 report sections (docs/REDISCOVERY.md F2): every figure from real rows in the chosen IST date range
 // (pool size and call-backs due are "now"). Server component.
+import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { APP_TIME_ZONE, todayIST } from "@/lib/ist";
@@ -8,12 +9,13 @@ import { rupeesToLpa } from "@/lib/money";
 import { CONTACT_OUTCOMES } from "@/lib/rediscovery/contact";
 import { categoryMap, categoryOf, tagLabels } from "@/lib/rediscovery/data";
 import { RISK_LABELS, type RiskCode } from "@/lib/rediscovery/risk";
+import { getSettings } from "@/lib/rediscovery/settings-db";
 import { rate } from "@/lib/reports";
 
 const n = (v: unknown) => Number(v ?? 0);
 const lpa = (v: unknown) => (v === null || v === undefined ? "—" : `${rupeesToLpa(Math.round(Number(v)))} LPA`);
 
-function Table({ label, head, rows }: { label: string; head: string[]; rows: (string | number)[][] }) {
+function Table({ label, head, rows }: { label: string; head: string[]; rows: React.ReactNode[][] }) {
   if (rows.length === 0) return <p className="text-sm text-slate-500">No data in this period.</p>;
   return (
     <div className="overflow-x-auto">
@@ -33,7 +35,7 @@ function Table({ label, head, rows }: { label: string; head: string[]; rows: (st
 
 export async function RediscoveryReports({ tenantId, from, to }: { tenantId: string; from: string; to: string }) {
   const day = (col: string) => sql`(${sql.raw(col)} at time zone ${APP_TIME_ZONE})::date between ${from}::date and ${to}::date`;
-  const lists = await getOptionLists(tenantId);
+  const [lists, settings] = await Promise.all([getOptionLists(tenantId), getSettings(tenantId)]);
   const cats = categoryMap(lists);
   const tags = tagLabels(lists);
   const [whyRows, byPos, [cost], pool, sugAcc, sugDis, [cbNow], cbDone, pushes, risk] = await Promise.all([
@@ -98,7 +100,27 @@ export async function RediscoveryReports({ tenantId, from, to }: { tenantId: str
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card space-y-3" aria-labelledby="why-h">
           <h3 id="why-h" className="text-lg font-semibold">Why we didn&apos;t hire</h3>
-          <Table label="Why we didn't hire" head={["Category", "Visits", "Share"]} rows={[...whyRows].map((r) => [catLabel(r.cat), n(r.n), `${rate(n(r.n), totalWhy) ?? 0}%`])} />
+          {/* QA-032: each count opens the candidates behind it (decided in this period) */}
+          <Table
+            label="Why we didn't hire"
+            head={["Category", "Visits", "Share"]}
+            rows={[...whyRows].map((r) => [
+              r.cat ? (
+                <Link key={r.cat} href={`/dashboard?why=${encodeURIComponent(r.cat)}&from=${from}&to=${to}`} className="text-blue-800 underline">
+                  {catLabel(r.cat)}
+                </Link>
+              ) : (
+                catLabel(r.cat)
+              ),
+              n(r.n),
+              `${rate(n(r.n), totalWhy) ?? 0}%`,
+            ])}
+          />
+          <p className="text-sm">
+            <Link href={`/dashboard?why=cost&score=${settings.score_threshold}`} className="text-blue-800 underline">
+              Rejected for cost with an interview score of {settings.score_threshold} or more →
+            </Link>
+          </p>
           <p className="text-xs text-slate-500">Rejections, declined offers, no-shows and walk-aways decided in the period.</p>
         </section>
         <section className="card space-y-3" aria-labelledby="whypos-h">

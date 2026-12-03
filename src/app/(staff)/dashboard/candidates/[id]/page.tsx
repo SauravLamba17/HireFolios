@@ -254,11 +254,16 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                 mobile={c.mobile}
                 cooling={cooling?.text ?? null}
                 waAllowed={whatsappAllowed(contact.consent)}
-                defaultPurpose={contact.callback ? "callback" : "other"}
+                // QA-035: what HR most likely called about
+                defaultPurpose={contact.callback ? "callback" : inPool ? "other" : "consent"}
                 templates={renderTemplates(settings, { name: c.fullName, company: company.shortName, position: primary?.job ?? "", hr_name: staff.name }, contact.callback ? "callback" : "consent")}
               />
-              {lastDecided || visits.some((v) => v.outcome === "on_hold") ? (
+              {contact.consent?.withdrawnAt ? (
+                // QA-035: consent withdrawn: no call-backs (the list leaves them out too)
+                <p className="text-sm text-slate-600">Consent withdrawn on {formatDateIST(contact.consent.withdrawnAt)}: no call-backs.</p>
+              ) : lastDecided || visits.some((v) => v.outcome === "on_hold") ? (
                 <CallbackBox
+                  key={contact.callback?.id ?? "none"} // a new box (no stale "Call-back set.") when the call-back changes
                   candidateId={c.id}
                   today={today}
                   callback={contact.callback ? { ...contact.callback, dueText: formatDayIST(contact.callback.dueOn) } : null}
@@ -449,7 +454,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                   offer={{ status: v.offerStatus, offeredCtcLpa: v.offeredCtc === null ? null : rupeesToLpa(v.offeredCtc), joiningDate: v.joiningDate, declineCategory: v.outcome === "offer_declined" ? v.category : null }}
                   categories={categoryOptions(lists)}
                   expectedLpa={expectedLpa}
-                  canJoin={v.outcome === "selected" && v.offerStatus !== "declined"}
+                  canJoin={v.outcome === "selected" && v.offerStatus === "accepted"}
                   today={todayIST()}
                 />
               )}
@@ -551,7 +556,8 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                     {formatDateTimeIST(k.acceptedAt)}
                     {k.applicationId && <div className="text-sm text-slate-500">visit {tokenOf.get(k.applicationId)}</div>}
                   </td>
-                  <td className="py-3 pr-4">{NOTICE_LANGUAGES.find((l) => l.value === k.language)?.label ?? k.language}</td>
+                  {/* QA-054: a consent HR recorded later (phone, WhatsApp…) was not read on the screen in any language */}
+                  <td className="py-3 pr-4">{k.channel ? "— (recorded by HR)" : (NOTICE_LANGUAGES.find((l) => l.value === k.language)?.label ?? k.language)}</td>
                   <td className="py-3 pr-4 font-mono text-sm">{k.noticeVersion}</td>
                   <td className="py-3 text-sm">
                     <ul>

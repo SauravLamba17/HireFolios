@@ -21,7 +21,7 @@ export default async function ListsPage() {
         </p>
         {sample && (
           <p className="mt-3 max-w-3xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
-            Lists marked <strong>Sample</strong> are starting lists. Check them with your HR team, then save each item (the mark goes away).
+            Lists marked <strong>Sample</strong> are starting lists. Check them with your HR team, then press &ldquo;Confirm all in this list&rdquo; (or change items and press &ldquo;Save all changes&rdquo;): the mark goes away.
           </p>
         )}
       </div>

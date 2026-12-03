@@ -106,7 +106,8 @@ export async function requireStaff(permission?: Permission): Promise<Staff> {
   if (needsTwoFactorSetup(staff)) redirect(SECURITY_PAGE);
   // the lobby TV may be used only from the office when the allow-list is on (Settings → Security)
   if (staff.role === "display" && !(await addressAllowed(staff.tenantId, clientIp(await headers())))) redirect(BLOCKED_PAGE);
-  if (permission && !can(staff.role, permission)) redirect(homePath(staff.role));
+  // QA-040: the start page says why (never on the lobby TV, which faces candidates)
+  if (permission && !can(staff.role, permission)) redirect(staff.role === "display" ? homePath(staff.role) : `${homePath(staff.role)}?notAllowed=1`);
   return staff;
 }
 

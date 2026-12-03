@@ -37,8 +37,10 @@ export default async function SuggestionsPage() {
     limit ${LOOK_AT}`);
   const people = new Map([...rows].map((r) => [r.id, r]));
   const found = await insights(staff.tenantId, [...people.keys()]);
+  // QA-032: one card per person, with every suggested tag in it (latest decision first)
   const list = [...found.entries()]
-    .flatMap(([id, s]) => s.suggestions.map((g) => ({ ...g, person: people.get(id)!, line: s.line })))
+    .filter(([, s]) => s.suggestions.length > 0)
+    .map(([id, s]) => ({ person: people.get(id)!, line: s.line, suggestions: s.suggestions, decidedAt: new Date(Math.max(...s.suggestions.map((g) => g.decidedAt.getTime()))) }))
     .sort((a, b) => b.decidedAt.getTime() - a.decidedAt.getTime());
 
   return (
@@ -57,14 +59,16 @@ export default async function SuggestionsPage() {
       ) : (
         <ul className="space-y-4" aria-label="Suggestions">
           {list.map((g) => (
-            <li key={`${g.person.id}-${g.tag}`} className="card space-y-2">
+            <li key={g.person.id} className="card space-y-2" aria-label={`Suggestions for ${g.person.full_name}`}>
               <p className="flex flex-wrap items-baseline gap-x-3">
                 <Link href={`/dashboard/candidates/${g.person.id}`} className="text-lg font-semibold text-blue-800 underline">{g.person.full_name}</Link>
                 <span className="text-slate-600">{g.person.mobile}{g.person.city ? ` · ${g.person.city}` : ""}</span>
                 <span className="text-sm text-slate-500">decided {formatDateTimeIST(g.decidedAt)}</span>
               </p>
               <p className="text-sm text-slate-700">{g.line}</p>
-              <SuggestionCard candidateId={g.person.id} tag={g.tag} label={g.label} reason={g.reason} name={g.person.full_name} />
+              {g.suggestions.map((s) => (
+                <SuggestionCard key={s.tag} candidateId={g.person.id} tag={s.tag} label={s.label} reason={s.reason} name={g.person.full_name} />
+              ))}
             </li>
           ))}
         </ul>

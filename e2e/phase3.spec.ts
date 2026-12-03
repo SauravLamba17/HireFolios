@@ -234,7 +234,7 @@ test("audit viewer filters and exports CSV (admin only)", async () => {
   const hr = await pages.hr.request.get("/api/audit/export");
   expect(hr.status()).toBe(403);
   await pages.hr.goto("/dashboard/audit");
-  await expect(pages.hr).toHaveURL(/\/intake$/);
+  await expect(pages.hr).toHaveURL(/\/intake\?notAllowed=1$/);
 });
 
 test("lobby TV: 30-day session, /tv only, admin can sign it out", async () => {

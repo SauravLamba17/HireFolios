@@ -2,6 +2,8 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { roleEnum, sessions, twoFactors, users } from "@/db/schema";
+import { closePanelsOf } from "@/lib/drive";
+import { publish } from "@/lib/live";
 import { requireStaffApi } from "@/lib/session";
 import { audit } from "@/lib/staff";
 
@@ -53,11 +55,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if (active !== undefined && active !== target.active) {
       await tx.update(users).set({ active }).where(sameTenant);
-      if (!active) await tx.delete(sessions).where(eq(sessions.userId, id)); // sign them out now
+      if (!active) {
+        await tx.delete(sessions).where(eq(sessions.userId, id)); // sign them out now
+        await closePanelsOf(tx, staff.tenantId, id, staff.id); // QA-022: their room is no longer "Available"
+      }
       await audit(tx, { ...base, action: active ? "user.reactivate" : "user.deactivate" });
     }
     return true;
   });
   if (!found) return Response.json({ error: "User not found" }, { status: 404 });
+  publish(staff.tenantId); // the drive board and TV refresh (a closed panel)
   return Response.json({ ok: true });
 }

@@ -160,6 +160,7 @@ test("interviewer 1 passes A (next round); interviewer 2 rejects B with a reason
   await expect(i1.getByRole("alert").filter({ hasText: "Communication" })).toBeVisible(); // required criterion
   await decide(i1, [["Communication", 4], ["Attitude & stability", 5]], "Pass");
   await expect(i1.getByText("Waiting for HR to send the next candidate.")).toBeVisible();
+  await expect(i1.getByTestId("interview-saved")).toHaveText(`${tokens[names[0]]}: Passed — saved. The panel is free.`); // QA-026
 
   const i2 = pages.i2;
   await i2.goto("/interview");

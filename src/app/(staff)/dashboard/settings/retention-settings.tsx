@@ -14,10 +14,13 @@ type Props = {
   lastRun: string | null;
   /** The privacy notice in use states other periods than these (QA-007). */
   noticeOutdated: boolean;
+  /** QA-042: who the next 7 days would remove (at most 20), and whether the job runs on this server */
+  due: { id: string; name: string }[];
+  jobOn: boolean;
 };
 
 /** Settings → how long data is kept, with a preview of what the automatic deletion will remove soon. */
-export function RetentionSettings({ cooldownDays, photoRetentionDays, dataRetentionDays, preview, lastRun, noticeOutdated }: Props) {
+export function RetentionSettings({ cooldownDays, photoRetentionDays, dataRetentionDays, preview, lastRun, noticeOutdated, due, jobOn }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -85,8 +88,22 @@ export function RetentionSettings({ cooldownDays, photoRetentionDays, dataRetent
       <p className="rounded-lg bg-slate-50 p-3 text-sm" data-testid="purge-preview">
         Automatic deletion in the next 7 days: <strong>{preview.photos}</strong> {preview.photos === 1 ? "photo" : "photos"} and{" "}
         <strong>{preview.candidates}</strong> {preview.candidates === 1 ? "candidate" : "candidates"}.{" "}
-        <span className="text-slate-600">The job runs every 30 minutes{lastRun ? `; last run ${lastRun}` : ""}.</span>
+        <span className="text-slate-600">
+          {jobOn ? "The job runs every 30 minutes" : "The job is turned off on this server (PURGE_JOB=off): nothing is deleted automatically"}
+          {lastRun ? `; last run ${lastRun}` : ""}.
+        </span>
       </p>
+      {due.length > 0 && (
+        <p className="text-sm" data-testid="purge-due">
+          Due: {due.map((d, i) => (
+            <span key={d.id}>
+              {i > 0 && ", "}
+              <Link href={`/dashboard/candidates/${d.id}`} className="text-blue-800 underline">{d.name}</Link>
+            </span>
+          ))}
+          {preview.candidates > due.length && ` and ${preview.candidates - due.length} more`}. Ask them to join the talent pool if you want to keep them.
+        </p>
+      )}
     </section>
   );
 }

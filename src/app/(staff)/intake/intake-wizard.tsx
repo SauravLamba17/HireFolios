@@ -71,7 +71,17 @@ export function IntakeWizard({
   const [step, setStep] = useState<Step>("mobile");
   const [maxStep, setMaxStep] = useState(0);
 
-  const [mobileInput, setMobileInput] = useState("");
+  const [mobileInput, setMobileText] = useState("");
+  // QA-010: the box is uncontrolled, so digits typed before the page finished loading are not wiped when React takes
+  // over; state and box are kept in step through setMobileInput, and the box is read once on mount.
+  const mobileBox = useRef<HTMLInputElement>(null);
+  const setMobileInput = useCallback((v: string) => {
+    setMobileText(v);
+    if (mobileBox.current && mobileBox.current.value !== v) mobileBox.current.value = v;
+  }, []);
+  useEffect(() => {
+    if (mobileBox.current?.value) setMobileText(mobileBox.current.value);
+  }, []);
   const [lookup, setLookup] = useState<LookupResult | null>(null);
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -206,7 +216,7 @@ export function IntakeWizard({
     setResult(null);
     setMaxStep(0);
     goTo("mobile");
-  }, [clearFiles, goTo, forgetDraft]);
+  }, [clearFiles, goTo, forgetDraft, setMobileInput]);
 
   function restoreDraft(d: Draft) {
     setDraftOffer(null);
@@ -455,8 +465,9 @@ export function IntakeWizard({
               autoFocus
               maxLength={20}
               placeholder="98765 43210"
-              value={mobileInput}
-              onChange={(e) => setMobileInput(e.target.value)}
+              ref={mobileBox}
+              defaultValue={mobileInput} // the value when this step is shown again
+              onChange={(e) => setMobileText(e.target.value)}
               className="input h-16 min-w-60 flex-1 text-2xl tracking-wider"
             />
             <button type="submit" disabled={lookupBusy} className="btn btn-primary h-16 px-8 text-lg">
@@ -793,6 +804,19 @@ export function IntakeWizard({
               <dd>{lookup.mobile}</dd>
               <dt className="text-slate-500">Position</dt>
               <dd>{job?.title ?? "—"}</dd>
+              {/* QA-014: the details HR is most likely to mistype, checked here without going back */}
+              <dt className="text-slate-500">Date of birth</dt>
+              <dd>{details.dateOfBirth ? formatDayIST(details.dateOfBirth) : "—"}</dd>
+              <dt className="text-slate-500">City</dt>
+              <dd>{details.city || "—"}</dd>
+              <dt className="text-slate-500">Experience</dt>
+              <dd>{details.experienceYears || 0} yr {details.experienceMonths || 0} mo</dd>
+              <dt className="text-slate-500">CTC now / expected</dt>
+              <dd>{details.currentCtcLpa ? `${details.currentCtcLpa} LPA` : "—"} / {details.expectedCtcLpa ? `${details.expectedCtcLpa} LPA` : "—"}</dd>
+              <dt className="text-slate-500">Notice period</dt>
+              <dd>{lists.notice_period.find((n) => String(n.days) === details.noticeDays)?.label ?? "—"}</dd>
+              <dt className="text-slate-500">Night shift / voice</dt>
+              <dd>{details.nightShiftOk === null ? "—" : details.nightShiftOk ? "Yes" : "No"} / {details.voiceProcess === null ? "—" : details.voiceProcess ? "Yes" : "No"}</dd>
               <dt className="text-slate-500">CV</dt>
               <dd className="break-all">
                 {[cvFiles.map((f) => f.name).join(", "), pages.length && `${pages.length} webcam page${pages.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ") || "None"}
@@ -844,13 +868,18 @@ export function IntakeWizard({
 
       {step === "token" && result && (
         <section className="card mx-auto max-w-3xl space-y-6 text-center" aria-labelledby="token-h" data-step-root>
-          <p className="text-lg text-slate-600">Your token</p>
-          <p id="token-h" className="text-8xl font-bold tracking-tight text-blue-800" data-testid="token">{result.token}</p>
+          {/* QA-015: the part a printed slip shows (token, position, what to do; no name or mobile) */}
+          <div data-print-slip className="space-y-2">
+            <p className="text-lg text-slate-600">Your token / आपका टोकन</p>
+            <p id="token-h" className="text-8xl font-bold tracking-tight text-blue-800" data-testid="token">{result.token}</p>
+            <p className="hidden text-lg print:block">{result.jobTitle} · {formatDateIST(new Date())}</p>
+          </div>
           <div>
             <p className="text-2xl font-semibold">{result.fullName}</p>
             <p className="text-lg text-slate-600">{result.jobTitle}</p>
           </div>
           <p className="text-slate-600">Please take a seat. We will call your token.</p>
+          <p className="text-slate-600" lang="hi">कृपया बैठ जाइए। टीवी पर आपका टोकन दिखने पर बताए गए कमरे में जाइए।</p>
           {result.duplicates.length > 0 && (
             <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-left text-amber-950">
               <p className="font-semibold">For HR: possible duplicate under another mobile</p>
@@ -869,6 +898,14 @@ export function IntakeWizard({
           <button type="button" data-autofocus onClick={reset} className="btn btn-primary h-16 w-full text-xl">
             Next candidate
           </button>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button type="button" onClick={() => window.print()} className="btn btn-secondary">
+              Print token slip
+            </button>
+            <button type="button" onClick={() => setSecondsLeft((s) => s + 60)} className="btn btn-secondary">
+              Keep 1 more minute
+            </button>
+          </div>
           <p className="text-sm text-slate-500">This screen clears in {secondsLeft} s.</p>
         </section>
       )}

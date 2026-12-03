@@ -1,4 +1,5 @@
-import { AUDIT_CSV_MAX, auditRows, parseAuditFilters } from "@/lib/audit-query";
+import { AUDIT_CSV_MAX, auditRows, metaText, parseAuditFilters } from "@/lib/audit-query";
+import { formatDateTimeIST } from "@/lib/ist";
 import { toCsv } from "@/lib/exports";
 import { requireStaffApi } from "@/lib/session";
 import { audit } from "@/lib/staff";
@@ -12,12 +13,14 @@ export async function GET(req: Request) {
   const rows = await auditRows(staff.tenantId, f, AUDIT_CSV_MAX, 0);
   const csv = toCsv(
     [
-      { header: "When (UTC)", width: 0, value: (r: (typeof rows)[number]) => r.at.toISOString() },
+      // QA-041: the same as the screen (IST, names), plus the ids for tracing
+      { header: "When (IST)", width: 0, value: (r: (typeof rows)[number]) => formatDateTimeIST(r.at) },
       { header: "Action", width: 0, value: (r) => r.action },
-      { header: "Actor id", width: 0, value: (r) => r.actorId ?? "system" },
-      { header: "Entity", width: 0, value: (r) => r.entityType },
-      { header: "Entity id", width: 0, value: (r) => r.entityId },
-      { header: "Details", width: 0, value: (r) => (r.meta ? JSON.stringify(r.meta) : "") },
+      { header: "By", width: 0, value: (r) => r.actor ?? (r.actorId ? "(removed user)" : "System") },
+      { header: "Record", width: 0, value: (r) => r.entityType },
+      { header: "Record id", width: 0, value: (r) => r.entityId },
+      { header: "Details", width: 0, value: (r) => metaText(r.meta) },
+      { header: "By (id)", width: 0, value: (r) => r.actorId ?? "" },
     ],
     rows,
   );

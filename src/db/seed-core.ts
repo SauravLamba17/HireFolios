@@ -56,7 +56,8 @@ export async function seed() {
         name: st.name,
         position: i + 1,
         isInterview: st.isInterview,
-        criteria: st.isInterview ? SAMPLE_CRITERIA.map((label) => ({ label, required: false })) : [],
+        // QA-027: the first criterion is required, so every interview gives a score suggestions can use
+        criteria: st.isInterview ? SAMPLE_CRITERIA.map((label, i) => ({ label, required: i === 0 })) : [],
         sample: true,
       })),
     );

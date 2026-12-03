@@ -11,7 +11,7 @@ export function UserMenu({ name, role }: { name: string; role: string }) {
       className="min-w-0"
       button={
         <span className="flex min-w-0 items-center gap-1" title={`${name} · ${role}`}>
-          <span className="flex max-w-36 min-w-0 flex-col text-right leading-tight xl:max-w-48">
+          <span className="flex max-w-36 min-w-0 flex-col text-right leading-tight xl:max-w-48 2xl:max-w-64">
             <span className="truncate text-sm font-medium text-slate-900" data-testid="header-user">{name}</span>
             <span className="truncate text-xs text-slate-500">{role}</span>
           </span>

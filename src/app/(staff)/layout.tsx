@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Header } from "@/components/header";
+import { NotAllowedNotice } from "@/components/not-allowed-notice";
 import { getStaff } from "@/lib/session";
 
 // Every page in this group calls requireStaff(permission) itself (which also enforces the
@@ -10,7 +12,12 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   return (
     <>
       <Header staff={staff} />
-      <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 py-8 2xl:max-w-7xl">
+        <Suspense>
+          <NotAllowedNotice />
+        </Suspense>
+        {children}
+      </main>
     </>
   );
 }

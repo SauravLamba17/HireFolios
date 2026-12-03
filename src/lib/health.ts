@@ -54,7 +54,8 @@ export async function systemStatus() {
     database: db_ok,
     storage: { driver: c.STORAGE_DRIVER, ok: store.ok },
     // kept for the status card and older checks: "uploads" = the file storage
-    uploads: { configured: c.STORAGE_DRIVER === "s3" || uploadRoot() !== null, freeBytes, freeGB },
+    // QA-053 (part): free space only to 0.1 GB, never the exact bytes, in this no-sign-in answer
+    uploads: { configured: c.STORAGE_DRIVER === "s3" || uploadRoot() !== null, freeGB },
     disk: { freeGB },
     lastBackupAt,
     time: new Date().toISOString(),

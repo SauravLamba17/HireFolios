@@ -27,11 +27,15 @@ function usePost() {
   return { busy, post, box };
 }
 
-function ItemRow({ list, item, first, last }: { list: ListKey; item: ListItem; first: boolean; last: boolean }) {
+type Edit = { label: string; active: boolean; kind: string };
+const startOf = (item: ListItem): Edit => ({ label: item.label, active: item.active, kind: item.kind ?? "neutral" });
+
+function ItemRow({ list, item, first, last, value, onChange }: { list: ListKey; item: ListItem; first: boolean; last: boolean; value: Edit; onChange: (v: Edit) => void }) {
   const { busy, post, box } = usePost();
-  const [label, setLabel] = useState(item.label);
-  const [active, setActive] = useState(item.active);
-  const [kind, setKind] = useState(item.kind ?? "neutral");
+  const { label, active, kind } = value;
+  const setLabel = (v: string) => onChange({ ...value, label: v });
+  const setActive = (v: boolean) => onChange({ ...value, active: v });
+  const setKind = (v: string) => onChange({ ...value, kind: v });
   const id = `li-${item.id}`;
   const system = list === "rediscovery_tag" && item.code !== null && SYSTEM_TAGS.includes(item.code);
   return (
@@ -74,6 +78,16 @@ function ItemRow({ list, item, first, last }: { list: ListKey; item: ListItem; f
 
 export function ListEditor({ list, title, help, items }: { list: ListKey; title: string; help: string; items: ListItem[] }) {
   const add = usePost();
+  const bulk = usePost();
+  // QA-037: every row's current values; "Save all changes" sends the rows that differ from what is saved
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const valueOf = (it: ListItem) => edits[it.id] ?? startOf(it);
+  const changed = items.filter((it) => JSON.stringify(valueOf(it)) !== JSON.stringify(startOf(it)));
+  const samples = items.filter((it) => it.sample).length;
+  async function saveAll() {
+    const body = { action: "saveAll", list, items: changed.map((it) => ({ itemId: it.id, ...valueOf(it), ...(list === "reject_category" ? {} : { kind: undefined }) })) };
+    if (await bulk.post(body, `Saved ${changed.length} change${changed.length === 1 ? "" : "s"}.`)) setEdits({});
+  }
   async function onAdd(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -92,9 +106,20 @@ export function ListEditor({ list, title, help, items }: { list: ListKey; title:
       </div>
       <ul className="space-y-3" aria-label={`${title} items`}>
         {items.map((it, i) => (
-          <ItemRow key={it.id} list={list} item={it} first={i === 0} last={i === items.length - 1} />
+          <ItemRow key={it.id} list={list} item={it} first={i === 0} last={i === items.length - 1} value={valueOf(it)} onChange={(v) => setEdits((e) => ({ ...e, [it.id]: v }))} />
         ))}
       </ul>
+      <div className="flex flex-wrap gap-3">
+        <button type="button" disabled={bulk.busy || changed.length === 0} onClick={saveAll} className="btn btn-primary">
+          Save all changes{changed.length ? ` (${changed.length})` : ""}
+        </button>
+        {samples > 0 && (
+          <button type="button" disabled={bulk.busy} onClick={() => bulk.post({ action: "confirmAll", list }, `Confirmed ${samples} item${samples === 1 ? "" : "s"} as they are.`)} className="btn btn-secondary">
+            Confirm all in this list ({samples} sample)
+          </button>
+        )}
+      </div>
+      {bulk.box}
       <form onSubmit={onAdd} className="flex flex-wrap items-end gap-3" aria-label={`Add to ${title}`}>
         <div className="min-w-48 flex-1">
           <label htmlFor={`new-${list}`} className="label">New item</label>

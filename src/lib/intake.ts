@@ -218,6 +218,8 @@ export type Prefill = {
   voiceProcess: boolean | null;
   typingWpm: number | null;
   lastJobId: string | null;
+  /** how they heard about us at the last visit (QA-017) */
+  lastSource?: string | null;
 };
 
 /** GET /api/candidates/lookup response. HR only: never shown on the candidate-facing consent screen. */

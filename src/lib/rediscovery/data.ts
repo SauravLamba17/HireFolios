@@ -48,7 +48,7 @@ export async function reasonOptions(tenantId: string): Promise<ReasonOption[]> {
 
 /** Active categories (for a declined offer). */
 export const categoryOptions = (lists: OptionLists): CategoryOption[] =>
-  lists.reject_category.filter((i) => i.active && i.code).map((i) => ({ code: i.code!, label: i.label }));
+  lists.reject_category.filter((i) => i.active && i.code).map((i) => ({ code: i.code!, label: i.label, kind: i.kind }));
 
 /** Category code of an active reject reason, or null if the reason is not on the list. */
 export async function reasonCategory(q: Q, tenantId: string, label: string) {

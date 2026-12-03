@@ -50,7 +50,8 @@ function DayChart({ days }: { days: { day: string; n: number }[] }) {
               <rect x={i * bw + 2} y={h - bh} width={Math.max(1, bw - 4)} height={bh} rx={2} className="fill-blue-600" />
               {(i === 0 || i === days.length - 1 || days.length <= 14) && (
                 <text x={i * bw + bw / 2} y={h + 16} textAnchor="middle" className="fill-slate-500 text-[11px]">
-                  {d.day.slice(8)}/{d.day.slice(5, 7)}
+                  {/* QA-047: the ends carry the year */}
+                  {(i === 0 || i === days.length - 1) && days.length > 14 ? formatDayIST(d.day) : `${d.day.slice(8)}/${d.day.slice(5, 7)}`}
                 </text>
               )}
             </g>
@@ -156,6 +157,10 @@ export default async function ReportsPage({ searchParams }: Props) {
           <input id="to" name="to" type="date" defaultValue={to} max={todayIST()} className="input" />
         </div>
         <button type="submit" className="btn btn-primary">Show</button>
+        <p className="w-full text-sm text-slate-600">
+          Reports cover up to 1 year.
+          {one(p.from) && one(p.from) !== from && <strong className="text-amber-900"> The start was moved to {formatDayIST(from)} (1 year before the end).</strong>}
+        </p>
       </form>
 
       {walkins === 0 ? (

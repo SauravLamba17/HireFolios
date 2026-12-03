@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
+  // QA-037: in the order a first-time setup follows (docs/INSTALL.md)
+  { href: "/dashboard/settings/company", label: "Company" },
   { href: "/dashboard/settings", label: "Jobs, rounds & retention" },
   { href: "/dashboard/settings/lists", label: "Lists" },
   { href: "/dashboard/settings/notice", label: "Privacy notice" },
-  { href: "/dashboard/settings/company", label: "Company" },
   { href: "/dashboard/settings/rediscovery", label: "Rediscovery" },
   { href: "/dashboard/settings/security", label: "Security" },
 ];

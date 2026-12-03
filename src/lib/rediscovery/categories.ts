@@ -55,7 +55,7 @@ export type Category = { code: string; label: string; kind: CategoryKind };
 /** A reject reason as the reject forms show it: its category next to it; cost reasons ask for the figures. */
 export type ReasonOption = { label: string; category: string; isCost: boolean };
 /** A category HR can pick for a declined offer. */
-export type CategoryOption = { code: string; label: string };
+export type CategoryOption = { code: string; label: string; kind?: string | null };
 
 /** Code for an item HR adds in Settings → Lists (stable, never shown). */
 export const newItemCode = () => `c_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;

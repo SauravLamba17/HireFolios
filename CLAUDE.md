@@ -89,6 +89,7 @@ Read `PROGRESS.md` first and continue from where it stops.
 | `scripts/smoke.ts` | `npm run smoke`: end-to-end API check against a running server, in throwaway tenants |
 | `scripts/dev-postgres.ps1`, `scripts/db-check.ts` | Dev PC: permanent PostgreSQL 16 service + dev database (admin, once); `npm run db:check` |
 | `scripts/demo-seed.ts` | `npm run demo:seed` / `demo:clear`: a separate "demo" tenant with sample candidates, on request only |
+| `scripts/stall-guard.mjs` | Stall guard for long steps: 10 min without output → stops the step and every process whose command line has this repo's path (never other projects'), clears `.next` / `NEXT_DIST_DIR`, retries once; a second stall exits 3 ("STALLED TWICE"): report, don't wait |
 | `scripts/lint-ps.ps1` | `npm run lint:ps`: parse every .ps1 as Windows PowerShell 5.1, `"$name:"` traps, ASCII only, PSScriptAnalyzer |
 | `deploy/windows/check-machine.ps1` | Office PC readiness check (no admin, changes nothing): PASS / WARN / FAIL + report file |
 | `e2e/` | Playwright tests (two fake webcams, desk sizes 1440 / 1366x768 / 1024); `manual-intake.spec.ts` = hard rule 13 |
@@ -133,6 +134,9 @@ Read `PROGRESS.md` first and continue from where it stops.
 - Offers and joining only through `recordOffer` / `markJoined` (drive.ts), rules in `offerOutcome` / `canMarkJoined` (flow.ts).
 - Corrections: `PATCH /api/candidates/[id]` with `makeCorrection(withValues(lists, record values))` → `correctCandidate` (privacy.ts):
   any intake field, source / notes of the primary visit, the other offer; logged as a completed correction request. QA-039.
+- Labels a server page and a client form both need (e.g. `DSR_KINDS`) live in a pure module (`options.ts`): a value exported from a
+  `"use client"` file is only a client reference on the server (QA-043 showed raw codes). A page a role can't use redirects to
+  its start page with `?notAllowed=1` (never for the lobby TV), and the staff layout says why (QA-040).
 - Confirmations use `askConfirm` (`src/components/confirm-dialog.ts`), never `confirm()` / `prompt()`; opening one from a key
   handler needs `e.preventDefault()` first (else that key closes it). e2e answers it with `confirmDialog(page)`.
 - Intake keeps what HR typed (mobile, lookup, details; never consent, CV or photo) in `sessionStorage` per staff member and
@@ -173,6 +177,12 @@ npm run smoke                 # API smoke test against SMOKE_BASE_URL (default h
 npm run db:generate -- --name=<change>   # after editing schema.ts
 npm run demo:seed             # sample data in a separate demo tenant (needs DEMO_ADMIN_PASSWORD in .env); demo:clear removes it
 npm run lint:ps               # PowerShell scripts (run after editing deploy/windows or scripts/*.ps1)
+
+# long build / test steps under the stall guard (exit 3 = stalled twice: stop and report); --dry tests the guard itself
+NEXT_DIST_DIR=.next-verify node scripts/stall-guard.mjs --step build --log build.log -- npm run build
+node scripts/stall-guard.mjs --step e2e --minutes 10 -- npx playwright test
+# start test servers with an ABSOLUTE path so the guard can tell they are this project's:
+#   node --env-file=.env "<repo>/.next-verify/standalone/server.js"
 
 npm run files:to-s3           # dry run; -- --apply copies uploads to S3 with checksums (docs/DEPLOY-AWS.md section 13)
 npm run backup:s3             # encrypted pg_dump to BACKUP_BUCKET now; -- --list; -- --restore latest --yes

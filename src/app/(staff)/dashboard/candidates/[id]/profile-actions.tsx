@@ -7,6 +7,7 @@ import { CostFields, DeclineCategory, RejectReasonFields } from "@/components/re
 import { DetailsForm, detailsFromPrefill, toDetailsInput, type DetailsState } from "@/app/(staff)/intake/details-form";
 import { makeCorrection, type Prefill } from "@/lib/intake";
 import type { OptionLists } from "@/lib/lists";
+import { formatDayIST } from "@/lib/ist";
 import { OFFER_STATUS_LABELS, OUTCOME_LABELS } from "@/lib/options";
 import type { CategoryOption, ReasonOption } from "@/lib/rediscovery/categories";
 import { send } from "@/lib/send";
@@ -163,7 +164,9 @@ export function OfferForm({
   async function onJoined(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = String(new FormData(e.currentTarget).get("joinedOn"));
-    if (!(await askConfirm({ title: "Mark this candidate as joined?", message: "Their data is then kept as an employee record and never deleted automatically.", confirmLabel: "Mark joined" }))) return;
+    // QA-029: say so when the date is before the planned joining date
+    const early = offer.joiningDate && d < offer.joiningDate ? `The planned joining date is ${formatDayIST(offer.joiningDate)}; this says ${formatDayIST(d)}. ` : "";
+    if (!(await askConfirm({ title: "Mark this candidate as joined?", message: `${early}Their data is then kept as an employee record and never deleted automatically. This can't be undone.`, confirmLabel: "Mark joined" }))) return;
     await post({ action: "joined", joinedOn: d }, "Marked as joined.");
   }
   return (

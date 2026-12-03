@@ -91,6 +91,7 @@ export function detailsFromPrefill(p: Prefill, openJobs: Job[], lists: OptionLis
     voiceProcess: p.voiceProcess,
     typingWpm: str(p.typingWpm),
     skills: p.skills ?? "",
+    source: p.lastSource && activeLabels(lists, "source").includes(p.lastSource) ? p.lastSource : "",
   };
 }
 

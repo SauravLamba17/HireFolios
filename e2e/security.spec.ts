@@ -140,6 +140,9 @@ test("lockout: 5 wrong passwords lock the account (audited); even the right pass
     await signInTyped(p, who.admin2, "wrong-password");
     await expect(alert(p)).toContainText(i < 4 ? "Wrong email or password" : /Wrong email or password|locked/);
   }
+  // QA-052: while locked, a wrong password gets the usual answer (no hint that this email is a staff account)
+  await signInTyped(p, who.admin2, "still-wrong");
+  await expect(alert(p)).toContainText("Wrong email or password");
   await signInTyped(p, who.admin2);
   await expect(alert(p)).toContainText(/This account is locked for \d+ more minutes/);
   const rows = await sql`select action, meta from audit_log where tenant_id = ${tenantId} and entity_id = ${who.admin2.id} and action in ('auth.sign_in_failed', 'auth.lockout') order by id`;

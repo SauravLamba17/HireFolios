@@ -3,7 +3,7 @@ import Link from "next/link";
 import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLog, users } from "@/db/schema";
-import { AUDIT_PAGE, auditRows, auditWhere, parseAuditFilters } from "@/lib/audit-query";
+import { AUDIT_PAGE, auditRows, auditWhere, parseAuditFilters, entityLink, metaText } from "@/lib/audit-query";
 import { formatDateTimeIST, todayIST } from "@/lib/ist";
 import { requireStaff } from "@/lib/session";
 
@@ -83,11 +83,15 @@ export default async function AuditPage({ searchParams }: Props) {
                   <td className="px-3 py-2 whitespace-nowrap">{formatDateTimeIST(r.at)}</td>
                   <td className="px-3 py-2 font-mono">{r.action}</td>
                   <td className="px-3 py-2">{r.actor ?? (r.actorId ? "(removed user)" : "System")}</td>
-                  <td className="px-3 py-2 font-mono text-xs">
-                    {r.entityType}
-                    {r.entityId && <> · {r.entityType === "candidate" ? <Link href={`/dashboard/candidates/${r.entityId}`} className="text-blue-800 underline">{r.entityId}</Link> : r.entityId}</>}
+                  <td className="px-3 py-2 text-xs">
+                    {r.entityType.replace(/_/g, " ")}
+                    {r.entityId && (entityLink(r.entityType, r.entityId) ? (
+                      <> · <Link href={entityLink(r.entityType, r.entityId)!} className="text-blue-800 underline" title={r.entityId}>open</Link></>
+                    ) : (
+                      <span className="font-mono text-slate-500" title={r.entityId}> · {r.entityId.slice(0, 8)}</span>
+                    ))}
                   </td>
-                  <td className="px-3 py-2 font-mono text-xs break-all">{r.meta ? JSON.stringify(r.meta) : ""}</td>
+                  <td className="px-3 py-2 text-xs break-words">{metaText(r.meta)}</td>
                 </tr>
               ))}
             </tbody>

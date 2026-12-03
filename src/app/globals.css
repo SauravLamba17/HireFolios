@@ -41,3 +41,20 @@
     background: rgb(15 23 42 / 0.5);
   }
 }
+
+/* QA-015: "Print token slip" prints only the slip part of the token screen */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  [data-print-slip],
+  [data-print-slip] * {
+    visibility: visible;
+  }
+  [data-print-slip] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    text-align: center;
+  }
+}

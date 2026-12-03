@@ -1,6 +1,6 @@
 import { and, eq, max } from "drizzle-orm";
 import { z } from "zod";
-import { isUuid } from "@/db";
+import { isUuid, type Tx } from "@/db";
 import { optionItems } from "@/db/schema";
 import { act, badRequest } from "@/lib/api";
 import { FlowError, NotFoundError } from "@/lib/flow";
@@ -19,7 +19,26 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), list, label, days: z.int("Days must be a whole number").min(0).max(365).nullable().optional(), kind }),
   z.object({ action: z.literal("update"), list, itemId, label, active: z.boolean(), kind }),
   z.object({ action: z.literal("move"), list, itemId, direction: z.enum(["up", "down"]) }),
+  // QA-037: first-time setup without one Save per item
+  z.object({ action: z.literal("confirmAll"), list }),
+  z.object({ action: z.literal("saveAll"), list, items: z.array(z.object({ itemId, label, active: z.boolean(), kind })).min(1).max(500) }),
 ]);
+
+type ItemUpdate = { itemId: string; label: string; active: boolean; kind?: string };
+async function updateItem(tx: Tx, tenantId: string, listKey: (typeof LIST_KEYS)[number], u: ItemUpdate) {
+  const [cur] = await tx
+    .select({ code: optionItems.code })
+    .from(optionItems)
+    .where(and(eq(optionItems.id, u.itemId), eq(optionItems.tenantId, tenantId), eq(optionItems.list, listKey)));
+  if (!cur) throw new NotFoundError("Item not found");
+  if (listKey === "rediscovery_tag" && !u.active && cur.code && SYSTEM_TAGS.includes(cur.code)) {
+    throw new FlowError("This tag is used by the rediscovery rules: rename it if you like, but it can't be retired.");
+  }
+  await tx
+    .update(optionItems)
+    .set({ label: u.label, active: u.active, sample: false, ...(listKey === "reject_category" && u.kind ? { kind: u.kind } : {}) })
+    .where(and(eq(optionItems.id, u.itemId), eq(optionItems.tenantId, tenantId), eq(optionItems.list, listKey)));
+}
 
 // Settings → Lists (admin). Items are never deleted: a retired item disappears from new forms but stays on the
 // candidates who have it. Renaming changes the list for new entries; older records keep the text they were saved with.
@@ -32,7 +51,8 @@ export async function POST(req: Request) {
   const tenantId = staff.tenantId;
   if (a.action === "create" && a.list === "notice_period" && (a.days === null || a.days === undefined)) return badRequest("Enter the number of days for a notice period.");
   if (a.action === "create" && a.list !== "notice_period" && a.days !== null && a.days !== undefined) return badRequest("Only notice periods have days.");
-  if (a.action !== "move" && a.kind && a.list !== "reject_category") return badRequest("Only reject categories have a kind.");
+  if ((a.action === "create" || a.action === "update") && a.kind && a.list !== "reject_category") return badRequest("Only reject categories have a kind.");
+  if (a.action === "saveAll" && a.list !== "reject_category" && a.items.some((i) => i.kind)) return badRequest("Only reject categories have a kind.");
   // Rediscovery lists: rules work on stable codes, so every item gets one; categories also need a kind.
   const coded = a.list === "reject_category" || a.list === "rediscovery_tag";
   await ensureListDefaults(tenantId);
@@ -64,21 +84,22 @@ export async function POST(req: Request) {
         return;
       }
       if (a.action === "update") {
-        const [cur] = await tx
-          .select({ code: optionItems.code })
-          .from(optionItems)
-          .where(and(eq(optionItems.id, a.itemId), eq(optionItems.tenantId, tenantId), eq(optionItems.list, a.list)));
-        if (!cur) throw new NotFoundError("Item not found");
-        if (a.list === "rediscovery_tag" && !a.active && cur.code && SYSTEM_TAGS.includes(cur.code)) {
-          throw new FlowError("This tag is used by the rediscovery rules: rename it if you like, but it can't be retired.");
-        }
-        const [row] = await tx
+        await updateItem(tx, tenantId, a.list, a);
+        await audit(tx, { tenantId, actorUserId: staff.id, action: "option_item.update", entityType: "option_item", entityId: a.itemId, meta: { list: a.list, active: a.active } });
+        return;
+      }
+      if (a.action === "saveAll") {
+        for (const u of a.items) await updateItem(tx, tenantId, a.list, u); // one transaction: all saved or none
+        await audit(tx, { tenantId, actorUserId: staff.id, action: "option_item.save_all", entityType: "option_list", entityId: null, meta: { list: a.list, items: a.items.length } });
+        return;
+      }
+      if (a.action === "confirmAll") {
+        const done = await tx
           .update(optionItems)
-          .set({ label: a.label, active: a.active, sample: false, ...(a.list === "reject_category" && a.kind ? { kind: a.kind } : {}) })
-          .where(and(eq(optionItems.id, a.itemId), eq(optionItems.tenantId, tenantId), eq(optionItems.list, a.list)))
+          .set({ sample: false })
+          .where(and(eq(optionItems.tenantId, tenantId), eq(optionItems.list, a.list), eq(optionItems.sample, true)))
           .returning({ id: optionItems.id });
-        if (!row) throw new NotFoundError("Item not found");
-        await audit(tx, { tenantId, actorUserId: staff.id, action: "option_item.update", entityType: "option_item", entityId: row.id, meta: { list: a.list, active: a.active } });
+        await audit(tx, { tenantId, actorUserId: staff.id, action: "option_item.confirm_all", entityType: "option_list", entityId: null, meta: { list: a.list, items: done.length } });
         return;
       }
       // move: swap with the neighbour, then renumber the whole list 1..n (positions stay tidy)

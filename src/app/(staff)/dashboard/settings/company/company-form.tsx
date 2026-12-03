@@ -64,7 +64,7 @@ export function CompanyForm({ company, logoUrl, timeZones }: { company: CompanyF
           <div>
             <label htmlFor="tokenPrefix" className="label">Token prefix</label>
             <input id="tokenPrefix" name="tokenPrefix" defaultValue={company.tokenPrefix} required pattern="[A-Za-z0-9]{1,3}" maxLength={3} className="input uppercase" />
-            <p className="mt-1 text-sm text-slate-500">1 to 3 letters or digits. Tokens look like {company.tokenPrefix || "A"}-001.</p>
+            <p className="mt-1 text-sm text-slate-500">1 to 3 letters or digits. Tokens look like {company.tokenPrefix || "A"}-001. A new prefix is used from the next token; the day&apos;s numbering carries on (e.g. D-025 then SB-026), so change it before the day starts.</p>
           </div>
           <div className="md:col-span-2">
             <label htmlFor="officeAddress" className="label">Office address (optional)</label>

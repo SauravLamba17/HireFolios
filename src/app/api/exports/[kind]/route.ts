@@ -3,13 +3,15 @@ import { db } from "@/db";
 import { dataExports } from "@/db/schema";
 import { parseFilters, searchCandidates } from "@/lib/candidate-search";
 import { exportCompany } from "@/lib/company";
-import { BULK_COLUMNS, CANDIDATE_COLUMNS, DRIVE_COLUMNS, JOINED_COLUMNS, POOL_COLUMNS, PUSH_COLUMNS, sheet, toCsv, toXlsx, type DriveExportRow, type JoinedExportRow } from "@/lib/exports";
+import { BULK_COLUMNS, candidateColumns, DRIVE_COLUMNS, JOINED_COLUMNS, POOL_COLUMNS, PUSH_COLUMNS, sheet, toCsv, toXlsx, type DriveExportRow, type JoinedExportRow } from "@/lib/exports";
 import { isUuid } from "@/db";
 import { bulkList, parseBulk, parsePool, searchPool } from "@/lib/rediscovery/pool";
 import { PUSH_STATUSES, type PushStatus } from "@/lib/rediscovery/rank";
 import { formatDateTimeIST, formatDayIST, todayIST } from "@/lib/ist";
 import { DAY_BUCKETS, dayTotals } from "@/lib/reports";
+import { getOptionLists } from "@/lib/lists-db";
 import { OUTCOME_LABELS } from "@/lib/options";
+import { categoryMap, categoryOf } from "@/lib/rediscovery/data";
 import { requireStaffApi } from "@/lib/session";
 import { audit } from "@/lib/staff";
 
@@ -37,7 +39,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     const { rows: list } = await searchCandidates(f, tenantId, { all: true });
     rows = list.length;
     filters = Object.fromEntries(Object.entries(f).filter(([k, v]) => k !== "page" && v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
-    body = await toXlsx([sheet("Candidates", CANDIDATE_COLUMNS, list)], company);
+    const cats = categoryMap(await getOptionLists(tenantId));
+    body = await toXlsx([sheet("Candidates", candidateColumns((code) => categoryOf(cats, code)?.label ?? null), list)], company);
     filename = `candidates-${todayIST()}.xlsx`;
   } else if (kind === "drive") {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(q.date ?? "") ? q.date! : todayIST();

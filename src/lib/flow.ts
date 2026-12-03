@@ -130,6 +130,7 @@ export function offerOutcome(current: Outcome, status: OfferStatus): Outcome {
 }
 
 /** "Mark joined": only a selected candidate whose offer was not declined. Joined candidates are never purged. */
+/** QA-029: joined is an employee record that is never deleted, so it needs an accepted offer. */
 export function canMarkJoined(current: Outcome, offerStatus: OfferStatus | null): boolean {
-  return current === "selected" && offerStatus !== "declined";
+  return current === "selected" && offerStatus === "accepted";
 }

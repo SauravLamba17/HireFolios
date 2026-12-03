@@ -29,9 +29,14 @@ export type CandidateExportRow = {
   outcome: string | null;
   stage: string | null;
   talent_pool: boolean;
+  reject_reason: string | null;
+  reject_category: string | null;
+  source: string | null;
+  avg_score: number | null;
 };
 
-export const CANDIDATE_COLUMNS: Column<CandidateExportRow>[] = [
+/** Candidate export columns; `category` turns a reject category code into its label (Settings → Lists). */
+export const candidateColumns = (category: (code: string | null) => string | null): Column<CandidateExportRow>[] => [
   { header: "Name", width: 28, value: (r) => r.full_name },
   { header: "Mobile", width: 14, value: (r) => r.mobile },
   { header: "Email", width: 28, value: (r) => r.email },
@@ -47,6 +52,11 @@ export const CANDIDATE_COLUMNS: Column<CandidateExportRow>[] = [
   { header: "Token", width: 8, value: (r) => r.token },
   { header: "Status", width: 16, value: (r) => (r.outcome === "in_progress" ? (r.stage ?? "In progress") : r.outcome ? (OUTCOME_LABELS[r.outcome] ?? r.outcome) : "") },
   { header: "Talent pool", width: 10, value: (r) => (r.talent_pool ? "Yes" : "No") },
+  // QA-046
+  { header: "Reject reason", width: 28, value: (r) => r.reject_reason },
+  { header: "Why not hired", width: 20, value: (r) => category(r.reject_category) },
+  { header: "Average score (of 5)", width: 10, value: (r) => r.avg_score },
+  { header: "How they heard", width: 18, value: (r) => r.source },
 ];
 
 export type DriveExportRow = {

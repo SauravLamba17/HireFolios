@@ -38,7 +38,9 @@ export function suggest(input: SuggestInput): { suggestions: Suggestion[]; note:
     out.push({ tag, reason, applicationId: v.id, decidedAt: v.decidedAt! });
   };
 
-  if (c?.code === CAT.cost && strong) {
+  // QA-030: "high cost" only when they asked for more than the budget / offer (unknown figures: still suggested)
+  const costGap = v.cost.expected !== null && v.cost.budget !== null ? v.cost.expected - v.cost.budget : null;
+  if (c?.code === CAT.cost && strong && (costGap === null || costGap > 0)) {
     const what = v.outcome === "rejected" ? "Rejected for Cost" : "Declined our offer over Cost";
     add(TAG.highCost, `${what}: ${costText(v.cost, v.outcome === "rejected" ? "budget" : "offered").replace(/ vs (budget|offered) /, " vs ")} · ${avgText}`);
   }

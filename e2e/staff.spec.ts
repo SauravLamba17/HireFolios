@@ -67,7 +67,8 @@ test("HR is blocked from the users page", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Staff", exact: true })).toHaveCount(0);
 
   await page.goto("/dashboard/users");
-  await expect(page).toHaveURL(/\/intake$/);
+  await expect(page).toHaveURL(/\/intake\?notAllowed=1$/);
+  await expect(page.getByTestId("not-allowed")).toContainText("not part of your role"); // QA-040
   await expect(page.getByRole("heading", { name: "Staff accounts" })).toHaveCount(0);
 
   const res = await page.request.post("/api/users", {

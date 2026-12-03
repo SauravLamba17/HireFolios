@@ -12,7 +12,9 @@ export const metadata: Metadata = { title: "Lobby" };
 export default async function TvPage() {
   const staff = await requireStaff("tv");
   const [{ calls, waiting, drive }, company] = await Promise.all([lobbyState(staff.tenantId), getCompany(staff.tenantId)]);
-  const [now, ...previous] = calls;
+  // QA-021: "Now calling" only while that candidate is still with the room, never after the day is closed
+  const now = calls[0]?.inRoom && !drive.closedAt ? calls[0] : undefined;
+  const previous = now ? calls.slice(1) : calls.slice(0, 4);
   return (
     <main className="flex min-h-dvh flex-col bg-white px-12 py-8 text-slate-900">
       <LiveRefresh quiet />

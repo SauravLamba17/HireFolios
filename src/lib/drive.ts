@@ -2,9 +2,9 @@
 // Each action runs in one transaction and writes queue_events + audit_log (ids and codes only);
 // callers publish a change ping (src/lib/live.ts) after it commits.
 import "server-only";
-import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
-import { db, type Tx } from "@/db";
-import { applications, consents, drives, locations, panels, queueEvents, scorecards, stages, tenants, users } from "@/db/schema";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { db, isUuid, type Tx } from "@/db";
+import { applications, auditLog, consents, drives, locations, panels, queueEvents, scorecards, stages, tenants, users } from "@/db/schema";
 import { applyDecision, canMarkJoined, FlowError, NotFoundError, offerOutcome, outcomeDates, pickNext, queueOrder, queueStage, waitEstimate, type Decision, type OfferStatus, type Outcome, type StageInfo } from "@/lib/flow";
 import { todayIST } from "@/lib/ist";
 import { CAT } from "@/lib/rediscovery/categories";
@@ -70,6 +70,17 @@ async function releasePanel(q: Q, tenantId: string, panelId: string, actorId: st
     await q.insert(queueEvents).values({ tenantId, applicationId: a.id, stageId: a.stageId, panelId, event: "returned", actorUserId: actorId, note });
   }
   return freed.length;
+}
+
+/** QA-022: a deactivated interviewer's open panels close (a candidate in the room goes back to the queue). */
+export async function closePanelsOf(q: Q, tenantId: string, interviewerId: string, actorId: string) {
+  const closed = await q
+    .update(panels)
+    .set({ status: "closed" })
+    .where(and(eq(panels.tenantId, tenantId), eq(panels.interviewerId, interviewerId), ne(panels.status, "closed")))
+    .returning({ id: panels.id });
+  for (const p of closed) await releasePanel(q, tenantId, p.id, actorId, "interviewer deactivated");
+  return closed.length;
 }
 
 async function talentPool(q: Q, tenantId: string, candidateId: string) {
@@ -205,7 +216,8 @@ export type Board = Awaited<ReturnType<typeof boardState>>;
 export async function lobbyState(tenantId: string) {
   const drive = await todayDrive(db, tenantId);
   const calls = await db
-    .select({ id: queueEvents.id, token: applications.token, room: panels.name, at: queueEvents.createdAt })
+    // QA-021: inRoom = that candidate is still with the panel that called them (else the call is over)
+    .select({ id: queueEvents.id, token: applications.token, room: panels.name, at: queueEvents.createdAt, inRoom: sql<boolean>`coalesce(${applications.panelId} = ${queueEvents.panelId}, false)` })
     .from(queueEvents)
     .innerJoin(applications, eq(applications.id, queueEvents.applicationId))
     .innerJoin(panels, eq(panels.id, queueEvents.panelId))
@@ -428,6 +440,31 @@ export async function endDay(tx: Tx, staff: Staff, reopen: boolean) {
   const drive = await todayDrive(tx, staff.tenantId);
   if (reopen) {
     await tx.update(drives).set({ closedAt: null, closedBy: null }).where(eq(drives.id, drive.id));
+    // QA-023: the panels End of day closed come back (their interviewer still active), as "available"
+    const [closing] = await tx
+      .select({ meta: auditLog.meta })
+      .from(auditLog)
+      .where(and(eq(auditLog.tenantId, staff.tenantId), eq(auditLog.action, "drive.close"), eq(auditLog.entityId, drive.id)))
+      .orderBy(desc(auditLog.createdAt))
+      .limit(1);
+    const ids = String((closing?.meta as { panelIds?: string } | null)?.panelIds ?? "").split(",").filter(isUuid);
+    const restored = ids.length
+      ? await tx
+          .update(panels)
+          .set({ status: "available" })
+          .where(
+            and(
+              eq(panels.tenantId, staff.tenantId),
+              eq(panels.driveId, drive.id),
+              eq(panels.status, "closed"),
+              inArray(panels.id, ids),
+              sql`exists (select 1 from users u where u.id = ${panels.interviewerId} and u.active)`,
+            ),
+          )
+          .returning({ id: panels.id })
+      : [];
+    await audit(tx, { tenantId: staff.tenantId, actorUserId: staff.id, action: "drive.reopen", entityType: "drive", entityId: drive.id, meta: { panelIds: restored.map((p) => p.id).join(",") } });
+    return;
   } else {
     if (drive.closedAt) throw new FlowError("Today's drive is already closed.");
     const open = await tx
@@ -437,8 +474,8 @@ export async function endDay(tx: Tx, staff: Staff, reopen: boolean) {
       .returning({ id: panels.id });
     for (const p of open) await releasePanel(tx, staff.tenantId, p.id, staff.id, "end of day");
     await tx.update(drives).set({ closedAt: new Date(), closedBy: staff.id }).where(eq(drives.id, drive.id));
+    await audit(tx, { tenantId: staff.tenantId, actorUserId: staff.id, action: "drive.close", entityType: "drive", entityId: drive.id, meta: { panelIds: open.map((p) => p.id).join(",") } });
   }
-  await audit(tx, { tenantId: staff.tenantId, actorUserId: staff.id, action: reopen ? "drive.reopen" : "drive.close", entityType: "drive", entityId: drive.id });
 }
 
 // ---------- interview decision ----------
@@ -570,7 +607,7 @@ export async function recordOffer(
 
 export async function markJoined(tx: Tx, staff: Staff, applicationId: string, joinedOn: string) {
   const a = await lockApplication(tx, staff, applicationId);
-  if (!canMarkJoined(a.outcome as Outcome, a.offerStatus)) throw new FlowError("Only a selected candidate whose offer was not declined can be marked joined.");
+  if (!canMarkJoined(a.outcome as Outcome, a.offerStatus)) throw new FlowError("Record the offer as Accepted first: only a selected candidate with an accepted offer can be marked joined.");
   await setOutcome(tx, staff, a, "joined", a.currentStageId, null); // decided now; joined is never purged
   await tx.update(applications).set({ joinedOn, offerStatus: a.offerStatus ?? "accepted" }).where(eq(applications.id, a.id));
   await tx.insert(queueEvents).values({ tenantId: staff.tenantId, applicationId: a.id, stageId: a.currentStageId, event: "completed", actorUserId: staff.id, note: "Joined" });

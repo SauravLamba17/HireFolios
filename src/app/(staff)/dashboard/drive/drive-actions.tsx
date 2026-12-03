@@ -29,8 +29,10 @@ function useAction() {
   return { busy, run, errorBox };
 }
 
-export function AddPanel({ people, rounds }: { people: Opt[]; rounds: Opt[] }) {
+/** QA-024: folded when the day already has panels (the waiting list moves up at 1366×768); stays open while adding several. */
+export function AddPanel({ people, rounds, folded = false }: { people: Opt[]; rounds: Opt[]; folded?: boolean }) {
   const { busy, run, errorBox } = useAction();
+  const [startOpen] = useState(!folded);
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -38,8 +40,9 @@ export function AddPanel({ people, rounds }: { people: Opt[]; rounds: Opt[] }) {
     if (await run({ action: "addPanel", name: String(f.get("room")).trim(), interviewerId: f.get("interviewer"), stageId: f.get("stage") })) form.reset();
   }
   return (
-    <form onSubmit={onSubmit} className="card space-y-3" aria-label="Add a panel">
-      <h3 className="font-semibold">Add a panel</h3>
+    <details className="card" open={startOpen || undefined}>
+    <summary className="cursor-pointer font-semibold">Add a panel</summary>
+    <form onSubmit={onSubmit} className="mt-3 space-y-3" aria-label="Add a panel">
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label htmlFor="room" className="label">Room</label>
@@ -63,6 +66,7 @@ export function AddPanel({ people, rounds }: { people: Opt[]; rounds: Opt[] }) {
       {people.length === 0 && <p className="text-sm text-slate-600">Add interviewers on the Staff page first.</p>}
       {errorBox}
     </form>
+    </details>
   );
 }
 

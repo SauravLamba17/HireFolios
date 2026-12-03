@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { candidates, dsrRequests } from "@/db/schema";
+import { applications, candidates, dsrRequests } from "@/db/schema";
 import { formatDateIST, formatDateTimeIST, todayIST } from "@/lib/ist";
 import { dsrOverdue } from "@/lib/retention";
 import { requireStaff } from "@/lib/session";
-import { KINDS, NewRequest, RequestActions } from "./privacy-actions";
+import { DSR_KINDS as KINDS } from "@/lib/options";
+import { NewRequest, RequestActions } from "./privacy-actions";
 
 export const metadata: Metadata = { title: "Privacy requests" };
 
@@ -21,6 +22,18 @@ export default async function PrivacyPage() {
     .leftJoin(candidates, eq(candidates.id, dsrRequests.candidateId))
     .where(eq(dsrRequests.tenantId, staff.tenantId))
     .orderBy(asc(dsrRequests.status), desc(dsrRequests.requestedAt));
+  // QA-043: people who joined are never erased from here
+  const linked = [...new Set(rows.map((x) => x.candidateId).filter((v): v is string => Boolean(v)))];
+  const joined = new Set(
+    linked.length
+      ? (
+          await db
+            .select({ id: applications.candidateId })
+            .from(applications)
+            .where(and(eq(applications.tenantId, staff.tenantId), inArray(applications.candidateId, linked), eq(applications.outcome, "joined")))
+        ).map((r) => r.id)
+      : [],
+  );
   const now = new Date();
   const overdue = rows.filter((x) => dsrOverdue(x.r, now)).length;
 
@@ -29,7 +42,7 @@ export default async function PrivacyPage() {
       <div>
         <h1 className="text-2xl font-semibold">Privacy requests</h1>
         <p className="mt-1 text-slate-600">
-          When a candidate asks to see, correct or delete their data, or complains about how it was used, log it here and answer within 90 days.
+          When a candidate asks to see, correct or delete their data, withdraws their consent, or complains about how it was used, log it here and answer within 90 days.
           {overdue > 0 && <strong className="text-red-800"> {overdue} overdue.</strong>}
         </p>
       </div>
@@ -64,7 +77,7 @@ export default async function PrivacyPage() {
                   {r.kind === "correction" && candidateId && <span className="text-slate-600"> · open the profile and use &ldquo;Correct details&rdquo;</span>}
                 </p>
                 {r.notes && <p className="whitespace-pre-line text-sm text-slate-700">{r.notes}</p>}
-                <RequestActions id={r.id} kind={r.kind} status={r.status} resolution={r.resolution} hasCandidate={Boolean(candidateId)} />
+                <RequestActions id={r.id} kind={r.kind} status={r.status} resolution={r.resolution} hasCandidate={Boolean(candidateId)} joined={candidateId ? joined.has(candidateId) : false} />
               </li>
             );
           })}

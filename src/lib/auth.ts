@@ -2,8 +2,9 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { verifyPassword } from "better-auth/crypto";
 import { twoFactor } from "better-auth/plugins";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { brand } from "@/lib/brand";
@@ -94,6 +95,9 @@ export const auth = betterAuth({
     storage: "database", // survives restarts, shared by every app instance (table rate_limits)
     customRules: {
       "/sign-in/email": { window: signInWindow, max: signInMax },
+      // QA-045: the plugin default (3 per 10 s per address) stopped the 5th person changing a temporary password from one
+      // office PC (or behind one AWS address). It needs a signed-in session already, so 30 a minute per address is safe.
+      "/change-password": { window: 60, max: 30 },
       "/two-factor/verify-totp": { window: 60, max: 10 },
       "/two-factor/verify-backup-code": { window: 60, max: 10 },
     },
@@ -109,6 +113,15 @@ export const auth = betterAuth({
       const u = await tenantOfEmail(emailOf(ctx.body));
       if (!u) return; // unknown email: the normal "wrong email or password"
       if (u.lockedUntil && u.lockedUntil > new Date()) {
+        // QA-052: only the right password learns that the account is locked; a wrong one gets the usual answer, so
+        // nobody can find out which emails are staff accounts by guessing until "locked" appears.
+        const [acc] = await db
+          .select({ hash: schema.accounts.password })
+          .from(schema.accounts)
+          .where(and(eq(schema.accounts.userId, u.id), eq(schema.accounts.providerId, "credential")));
+        const password = (ctx.body as { password?: unknown } | undefined)?.password;
+        const right = Boolean(acc?.hash && typeof password === "string" && (await verifyPassword({ hash: acc.hash, password })));
+        if (!right) throw new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
         const minutes = Math.ceil((u.lockedUntil.getTime() - Date.now()) / 60_000);
         throw new APIError("FORBIDDEN", { code: "ACCOUNT_LOCKED", message: `This account is locked for ${minutes} more minute${minutes === 1 ? "" : "s"} after too many wrong passwords. Try later or ask your admin.` });
       }
@@ -118,9 +131,22 @@ export const auth = betterAuth({
       }
     }),
     after: createAuthMiddleware(async (ctx) => {
+      // QA-041: two-factor switched on / off is audited (ids only)
+      if (ctx.path === "/two-factor/enable" || ctx.path === "/two-factor/disable" || ctx.path === "/two-factor/verify-totp") {
+        const r2 = ctx.context.returned;
+        const userId = ctx.context.session?.user.id ?? ctx.context.newSession?.user.id;
+        if (r2 instanceof APIError || !userId) return;
+        if (ctx.path === "/two-factor/verify-totp" && !ctx.context.session) return; // a sign-in, not the set-up check
+        const [me] = await db.select({ tenantId: schema.users.tenantId }).from(schema.users).where(eq(schema.users.id, userId));
+        if (!me) return;
+        const action = ctx.path === "/two-factor/disable" ? "user.two_factor_off" : ctx.path === "/two-factor/enable" ? "user.two_factor_start" : "user.two_factor_on";
+        await audit(db, { tenantId: me.tenantId, actorUserId: userId, action, entityType: "user", entityId: userId });
+        return;
+      }
       if (ctx.path !== "/sign-in/email") return;
       const u = await tenantOfEmail(emailOf(ctx.body));
       if (!u) return;
+      if (u.lockedUntil && u.lockedUntil > new Date()) return; // refused before checking (QA-052): not another failed attempt
       const r = ctx.context.returned as { statusCode?: number; status?: string } | undefined;
       const wrongPassword = r instanceof APIError && r.statusCode === 401;
       if (!wrongPassword) {

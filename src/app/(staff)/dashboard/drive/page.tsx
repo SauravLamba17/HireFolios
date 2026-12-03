@@ -41,7 +41,7 @@ export default async function DrivePage() {
   const peopleOpts = people.map((p) => ({ id: p.id, label: `${p.name} (${ROLE_LABELS[p.role]})` }));
   const rounds = b.stages.filter((s) => s.active && s.isInterview).map((s) => ({ id: s.id, label: s.name }));
   const waitingFor = (stageId: string) =>
-    (b.waiting.find((w) => w.stage.id === stageId)?.cards ?? []).map((c) => ({ id: c.id, label: `${c.token} · ${c.full_name}` }));
+    (b.waiting.find((w) => w.stage.id === stageId)?.cards ?? []).map((c) => ({ id: c.id, label: `${c.token} · ${c.full_name} · ${c.job}` })); // QA-025: two "Rahul Kumar" told apart
   const counts = Object.fromEntries(DONE.map((o) => [o, b.done.filter((d) => d.outcome === o)]));
   // joining-risk hints for today's selected people (HR-only, Phase 3.6)
   const risks = can(staff.role, "rediscovery") ? await risksFor(staff.tenantId, b.done.filter((d) => d.outcome === "selected").map((d) => d.id)) : new Map();
@@ -131,7 +131,7 @@ export default async function DrivePage() {
             </article>
           ))}
         </div>
-        {manage && !b.drive.closedAt && <AddPanel people={peopleOpts} rounds={rounds} />}
+        {manage && !b.drive.closedAt && <AddPanel people={peopleOpts} rounds={rounds} folded={b.panels.length > 0} />}
       </section>
 
       <p className="text-sm text-slate-600">{timing}</p>

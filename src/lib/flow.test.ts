@@ -112,7 +112,8 @@ describe("offer and joining", () => {
   it("mark joined: selected with an offer that was not declined", async () => {
     const { canMarkJoined } = await import("./flow");
     expect(canMarkJoined("selected", "accepted")).toBe(true);
-    expect(canMarkJoined("selected", null)).toBe(true);
+    expect(canMarkJoined("selected", null)).toBe(false); // QA-029: only an accepted offer
+    expect(canMarkJoined("selected", "offered")).toBe(false);
     expect(canMarkJoined("selected", "declined")).toBe(false);
     expect(canMarkJoined("offer_declined", "declined")).toBe(false);
     expect(canMarkJoined("joined", "accepted")).toBe(false);

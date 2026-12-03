@@ -133,6 +133,16 @@ export const OUTCOME_LABELS: Record<string, string> = {
 
 export const OFFER_STATUS_LABELS: Record<string, string> = { offered: "Offered", accepted: "Accepted", declined: "Declined" };
 
+/** Kinds of privacy (rights) requests (QA-043: shared by the server page and the client form). */
+export const DSR_KINDS = {
+  access: "Access (a copy of their data)",
+  correction: "Correction",
+  erasure: "Erasure (delete their data)",
+  withdraw_consent: "Withdrawal of consent",
+  grievance: "Grievance",
+} as const;
+export type DsrKind = keyof typeof DSR_KINDS;
+
 export const DECISION_LABELS: Record<string, string> = { pass: "Pass", hold: "Hold", reject: "Reject" };
 
 export function experienceLabel(months: number | null) {

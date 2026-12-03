@@ -20,8 +20,13 @@ export const metadata: Metadata = { title: "Interview" };
 
 const yesNo = (v: boolean | null) => (v === null ? "—" : v ? "Yes" : "No");
 
-export default async function InterviewPage() {
+const DECISION_SAID: Record<string, string> = { pass: "Passed", hold: "On hold", reject: "Rejected" };
+
+export default async function InterviewPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
   const staff = await requireStaff("interview");
+  // QA-026: "D-001: Rejected — saved" after the interviewer submits (token and decision code only, from the URL)
+  const [savedToken, savedDecision] = ((await searchParams).saved ?? "").split(":");
+  const savedNote = savedToken && /^[A-Z0-9]{1,6}-\d{1,4}$/.test(savedToken) && DECISION_SAID[savedDecision] ? `${savedToken}: ${DECISION_SAID[savedDecision]} — saved. The panel is free.` : null;
   const lists = await getOptionLists(staff.tenantId);
   const drive = await todayDrive(db, staff.tenantId);
   const [panel] = await db
@@ -99,6 +104,9 @@ export default async function InterviewPage() {
         </div>
       </div>
 
+      {savedNote && !app && (
+        <p role="status" className="alert-success" data-testid="interview-saved">{savedNote}</p>
+      )}
       {!app ? (
         <p className="card text-slate-700">{panel.status === "away" ? "You are away. Set yourself available to get the next candidate." : "Waiting for HR to send the next candidate."}</p>
       ) : (

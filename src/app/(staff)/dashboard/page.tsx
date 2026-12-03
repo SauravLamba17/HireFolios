@@ -5,6 +5,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { jobs, outcomeEnum } from "@/db/schema";
 import { StatusBadge, Tag } from "@/components/status-badge";
+import { SetupChecklist } from "@/components/setup-checklist";
 import { StatusCard } from "@/components/status-card";
 import { PAGE_SIZE, parseFilters, searchCandidates, type Filters } from "@/lib/candidate-search";
 import { formatDayIST } from "@/lib/ist";
@@ -13,6 +14,7 @@ import { getOptionLists } from "@/lib/lists-db";
 import { experienceLabel, OUTCOME_LABELS } from "@/lib/options";
 import { can, ROLE_LABELS, requireStaff } from "@/lib/session";
 import { callbacksDueCount } from "@/lib/rediscovery/callbacks";
+import { getSettings } from "@/lib/rediscovery/settings-db";
 
 export const metadata: Metadata = { title: "Candidates" };
 
@@ -45,18 +47,23 @@ export default async function DashboardPage({ searchParams }: Props) {
   }
 
   const f = parseFilters(await searchParams);
-  const [{ rows, total }, jobList, lists, dueCallbacks] = await Promise.all([
+  const [{ rows, total }, jobList, lists, dueCallbacks, settings] = await Promise.all([
     searchCandidates(f, staff.tenantId),
     db.select({ id: jobs.id, title: jobs.title }).from(jobs).where(eq(jobs.tenantId, staff.tenantId)).orderBy(asc(jobs.title)),
     getOptionLists(staff.tenantId),
     can(staff.role, "rediscovery") ? callbacksDueCount(staff.tenantId) : Promise.resolve(0),
+    getSettings(staff.tenantId),
   ]);
+  // QA-032: score steps for "Score from"; the tenant's "strong" threshold (Settings → Rediscovery) first
+  const scoreSteps = [...new Set([settings.score_threshold, 3, 4, 4.5])].sort((a, b) => a - b);
   // Retired list items stay in the filters (older candidates have them), after the current ones.
   const filterOptions = (items: typeof lists.certification) =>
     [...items.filter((i) => i.active), ...items.filter((i) => !i.active)].map((i) => (
       <option key={i.id} value={i.label}>{i.active ? i.label : `${i.label} (no longer offered)`}</option>
     ));
   const filtered = hrefWith(f, { page: 1 }) !== "/dashboard";
+  // QA-050: the filters beyond the search box fold away unless one is in use
+  const moreFilters = hrefWith({ ...f, q: "" }, { page: 1 }) !== "/dashboard";
   const first = (f.page - 1) * PAGE_SIZE + 1;
 
   return (
@@ -90,6 +97,7 @@ export default async function DashboardPage({ searchParams }: Props) {
         </div>
       </div>
 
+      {can(staff.role, "settings") && <SetupChecklist tenantId={staff.tenantId} />}
       {can(staff.role, "settings") && <StatusCard tenantId={staff.tenantId} />}
 
       <form method="get" action="/dashboard" className="card grid gap-4 md:grid-cols-4" role="search" aria-label="Search candidates">
@@ -105,6 +113,9 @@ export default async function DashboardPage({ searchParams }: Props) {
             className="input"
           />
         </div>
+        <details className="md:col-span-4" open={moreFilters || undefined}>
+          <summary className="cursor-pointer font-medium text-blue-800">More filters</summary>
+          <div className="mt-3 grid gap-4 md:grid-cols-4">
         <div>
           <label htmlFor="job" className="label">Position</label>
           <select id="job" name="job" defaultValue={f.job ?? ""} className="input">
@@ -141,6 +152,24 @@ export default async function DashboardPage({ searchParams }: Props) {
             {filterOptions(lists.ehr_software)}
           </select>
         </div>
+        <div>
+          <label htmlFor="why" className="label">Why not hired</label>
+          <select id="why" name="why" defaultValue={f.why ?? ""} className="input">
+            <option value="">Any</option>
+            {lists.reject_category.filter((i) => i.code).map((i) => (
+              <option key={i.id} value={i.code!}>{i.active ? i.label : `${i.label} (no longer offered)`}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="score" className="label">Interview score from</label>
+          <select id="score" name="score" defaultValue={f.score === undefined ? "" : String(f.score)} className="input">
+            <option value="">Any</option>
+            {scoreSteps.map((s) => (
+              <option key={s} value={s}>{s} of 5{s === settings.score_threshold ? " (strong)" : ""}</option>
+            ))}
+          </select>
+        </div>
         <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-2 md:col-span-2">
           <legend className="label">Only</legend>
           {(
@@ -156,6 +185,8 @@ export default async function DashboardPage({ searchParams }: Props) {
             </label>
           ))}
         </fieldset>
+          </div>
+        </details>
         <div className="flex gap-2 md:col-span-4">
           <button type="submit" className="btn btn-primary">Search</button>
           {filtered && <Link href="/dashboard" className="btn btn-secondary">Clear</Link>}

@@ -81,7 +81,7 @@ export function ContactPanel({
         ) : (
           <span className="flex items-center rounded-lg bg-slate-100 px-3 text-sm text-slate-600" title="No WhatsApp consent">Call only (no WhatsApp consent)</span>
         )}
-        <button type="button" onClick={() => setLogging("other")} className="btn btn-secondary">Mark contacted</button>
+        <button type="button" onClick={() => setLogging("call")} className="btn btn-secondary">Mark contacted</button>
       </div>
       {picking && waAllowed && (
         <div className="space-y-2 rounded-lg border border-slate-200 p-3">
