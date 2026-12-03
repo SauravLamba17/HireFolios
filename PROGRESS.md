@@ -669,6 +669,59 @@ Independent re-check of Phase 6 in a real (headed) Chrome, fresh demo tenant plu
 - 10,000 candidates: drive board 0.26–0.30 s, unfiltered list ~1 s, Joining soon 0.9–1.9 s, export 2.5–4.3 s.
 - Checks: tsc, lint, vitest 246, smoke 168/168, Playwright 60 passed / 3 skipped, dev:check, db:check, axe 0 on 22 pages.
 
+## Phase 6.1 — re-review fixes ✅ (2026-12-03, Fix log at the end of docs/QA-REREVIEW-2026-12.md)
+
+Fixes for the five findings of the QA re-review, and no test touches the `simplen` tenant any more. Commits (local, not
+pushed): `test:` a4aef52 (throwaway tenants + guard), `fix(QA-103)` 2c8d252, `fix(QA-102)` 324bf8d, `fix(QA-101)` f5cc844, `fix(QA-104)` aa7637c, `fix(QA-105)` 345548f, `docs:` this entry.
+
+- **QA-101 (Major)** consent hand-back lock: the HR session is locked while the consent screen faces the candidate
+  (`sessions.candidate_screen_at`, migration 0010) and every tab of that browser knows it (`localStorage`). Reload, an open tab,
+  a new tab, a typed address or the back button get only `/hand-back` ("Please hand the screen back to HR", no names) and
+  APIs answer 423, until consent is done, the candidate is cancelled, or HR's own password unlocks it (audited; wrong passwords
+  count towards the account lock). "Not you? Sign out" for another staff member. Kiosk / app mode: docs/INSTALL.md 9.1.
+- **QA-102** board "Interviews finished" / average: only interviewer decisions count (as Reports).
+- **QA-103** two-factor: when the plugin ends the sign-in, the form goes back to email / password with the reason.
+- **QA-104** Joining soon: due window (30 days ahead or overdue; selected in the last 60 days without a date; both in
+  Settings → Rediscovery), 50 per page, the rest counted and linked. 10,000 candidates: 94 KB, p95 ~40 ms (was 3.7 MB, 1.9 s).
+- **QA-105** notice drafts carry a stamp (migration 0011); a stale window gets "changed by <name> at <time> — reload".
+- Tests: `e2e/tenant.ts` throwaway tenants for the five specs that used the seed admin and for `npm run dev:check`; `signIn`
+  and the smoke test refuse any tenant whose slug is not `e2e-` / `smoke-` / `demo-`.
+
+### Verification (Phase 6.1, dev PC, 2026-12-03)
+
+- `npx tsc --noEmit`, `npm run lint`: clean. `vitest`: 251 passed (19 files; new QA-101 cases in `session.test.ts`).
+- Playwright (production build on 3197, real Chrome): 63 passed, 3 skipped (same three as before). New `e2e/fixes-6-1.spec.ts`
+  (QA-101, QA-104, QA-105); QA-102 in `drive.spec.ts`, QA-103 in `security.spec.ts` with real codes.
+- `npm run smoke`: 168/168. `npm run dev:check`: 24 pages. `npm run db:check`: 12 migrations, pg_trgm. `npm run package`: OK.
+- `simplen` rows, count + checksum per table, before / after the final full test run: identical (0 candidates).
+- Headed Chrome, the re-reviewer's steps twice each (`qa/screenshots/fixes-6-1/`, gitignored); axe 0 serious / critical on the
+  changed screens; 1366 / 1920 / 1024 without sideways overflow; tester pass (HR, admin, manager, interviewer), keyboard only, two tabs, two windows.
+
+### Issues found while fixing (logged before fixing; re-tested)
+
+- N1 Major: lock race (an open tab cleared the flag before the server had the lock): the flag now follows the server. Fixed.
+- N2 Minor: no way out of the hand-back screen for another staff member: "Not you? Sign out". Fixed.
+- N3 Minor: keyboard focus lost when the two-factor step ended: the email box takes it. Fixed.
+- N4 Minor: `dev:check`'s own `next dev` ran the deletion job over every tenant (2 "retention.purge" audit rows in simplen, nothing
+  deleted): the job now waits during the check. Fixed; the final test run was repeated from a fresh snapshot.
+- N5 Minor (deferred, pre-existing): a company with no office location gets an error page on Drive / Interview / TV.
+
+### Parked — to resume
+
+- [ ] Dependencies: `npm outdated`, update within the pinned majors (Next.js, Better Auth, Drizzle, Playwright), then
+      `npm audit` and the full checks (tsc, lint, vitest, smoke, Playwright, dev:check, package).
+- [ ] DPDP: re-check the Digital Personal Data Protection Rules' commencement dates and any notified changes before go-live
+      (consent notice, retention, rights requests, breach reporting).
+- [ ] Legal sign-off of the privacy notice wording and a native-speaker check of every Hindi text (notice, token line, the new
+      hand-back screen).
+- [ ] Real USB webcam test on the intake PC (live photo and CV pages; only fake webcams and uploads were tested), plus the
+      intake browser in app / kiosk mode (INSTALL.md 9.1) with password saving off.
+- [ ] AWS deploy (docs/DEPLOY-AWS.md): account, buckets, backups, alarms, go-live checklist; nothing deployed yet.
+- [ ] HR demo with Simplen (FIRST-DRIVE-CHECKLIST.md), then decisions on QA-019 (extra intake fields), QA-041 (old → new values
+      in the audit log), QA-053 (health details without sign-in) and the Joining soon defaults.
+- [ ] Ask before clearing: `simplen` still holds leftovers of test runs from before Phase 6.1 (0 candidates; 182 sessions,
+      751 audit rows incl. the 2 from N4, 5 drive days, 5 day counters, 32 export records). Untouched.
+
 ## Phase 4 — next
 
 Manual entry by HR stays available at every step (CLAUDE.md hard rule 13; `e2e/manual-intake.spec.ts` must keep passing).

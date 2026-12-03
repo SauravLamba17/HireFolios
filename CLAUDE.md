@@ -92,7 +92,7 @@ Read `PROGRESS.md` first and continue from where it stops.
 | `scripts/stall-guard.mjs` | Stall guard for long steps: 10 min without output → stops the step and every process whose command line has this repo's path (never other projects'), clears `.next` / `NEXT_DIST_DIR`, retries once; a second stall exits 3 ("STALLED TWICE"): report, don't wait |
 | `scripts/lint-ps.ps1` | `npm run lint:ps`: parse every .ps1 as Windows PowerShell 5.1, `"$name:"` traps, ASCII only, PSScriptAnalyzer |
 | `deploy/windows/check-machine.ps1` | Office PC readiness check (no admin, changes nothing): PASS / WARN / FAIL + report file |
-| `e2e/` | Playwright tests (two fake webcams, desk sizes 1440 / 1366x768 / 1024); `manual-intake.spec.ts` = hard rule 13 |
+| `e2e/` | Playwright tests (two fake webcams, desk sizes 1440 / 1366x768 / 1024); `manual-intake.spec.ts` = hard rule 13; `tenant.ts` = throwaway tenants + the guard that refuses any non-test tenant |
 | `scripts/package.mjs` | `npm run package [-- --version X]`: `release/hirefolios-<version>/` + `.zip` (standalone app, static, migrations, bundled `node.exe`, `VERSION.txt` + `release.env`, scripts, pinned tools, docs; no source, no `.env`, scans for this PC's secrets) |
 | `deploy/windows/` | Office PC: `install.ps1`, `update.ps1` (auto rollback), `backup.ps1`, `restore.ps1`, `uninstall.ps1`, `trust-certificate.ps1` + `set-hosts.ps1` (each office PC), `common.ps1` (shared helpers, **pinned WinSW + Caddy versions and SHA-256**), Caddyfile templates (B: `tls internal`, A: Cloudflare DNS), WinSW service XML, `PSScriptAnalyzerSettings.psd1` |
 | `deploy/docker/` | AWS (Phase 5): `Dockerfile` (non-root, healthcheck), `docker-compose.aws.yml` (app + Caddy; `local-test` profile), `Caddyfile.aws`, `env.aws.example`. The older Phase 3 files there are superseded (README) |
@@ -121,6 +121,7 @@ Read `PROGRESS.md` first and continue from where it stops.
   (`notice-db.ts`). Company name / logo / token prefix come from `getCompany(tenantId)`; the product name stays in `brand.ts`.
   A published version is frozen: `privacy_notices.rendered` holds its EN + HI text with every placeholder filled, and intake
   shows only that; settings changes that no longer match it show "publish an updated privacy notice?" (`noticeOutdated`). QA-007.
+  Draft writes carry the `draftStamp` the editor loaded; a stale window gets 409 "changed by <name> at <time> — reload" (QA-105).
 - Machine-specific values: add them to `ConfigSchema` (`src/lib/config.ts`), `.env.example` and docs/INSTALL.md section 17; read
   them with `config()`, never `process.env` directly (except `DATABASE_URL` in `src/db/index.ts`).
 - Stages, scorecard criteria and reject reasons live in the database (Settings), not in code; the seed only
@@ -130,6 +131,11 @@ Read `PROGRESS.md` first and continue from where it stops.
 - Raw `db.execute(sql...)` rows return timestamps as strings: convert with `toDate` (drive.ts) before date maths.
 - The lobby TV (`display` role) must never receive names, photos or mobiles.
 - Candidate-facing screens (consent, lobby TV, any future QR page) render inside `CandidateSurface` (`src/components/candidate-surface.tsx`): the staff page underneath is inert, staff shortcuts are off, and they never import staff-only components (`src/lib/candidate-facing.test.ts` enforces it). QA-005.
+- While the consent screen faces the candidate, the HR session is locked (`sessions.candidate_screen_at`, `src/lib/candidate-screen.ts`)
+  and every tab sees `localStorage` `hf-candidate-screen`: pages redirect to `/hand-back`, APIs answer 423 (except
+  `/api/candidate-screen`), until consent is done, the candidate is cancelled, or HR's password unlocks it (audited). QA-101.
+- Tests (e2e, smoke, dev:check) never sign in to, change or delete a real company's tenant: only tenants whose slug starts with
+  `e2e-`, `smoke-` or `demo-` (`e2e/tenant.ts` `createTestTenant` / `assertTestAccount`; `signIn` refuses any other).
 - Intake: one visit per person per position per IST day (setting `intake_one_visit_per_day`); a second one needs a reason. Saves of the same mobile are serialised by an advisory lock; the client sends `expectedCandidateId`. The visit that describes a person now is `primaryFirst()` / `PRIMARY_VISIT_ORDER`, never just the latest row. QA-001/002/003.
 - Offers and joining only through `recordOffer` / `markJoined` (drive.ts), rules in `offerOutcome` / `canMarkJoined` (flow.ts).
 - Corrections: `PATCH /api/candidates/[id]` with `makeCorrection(withValues(lists, record values))` → `correctCandidate` (privacy.ts):
