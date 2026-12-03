@@ -2,10 +2,12 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { cvFileKind, makeIntakeDetails, normalizeMobile, type IntakeResult, type LookupResult, type UploadLimits } from "@/lib/intake";
+import { CV_KIND_LABELS, cvBytesMatch, cvFileKind, makeIntakeDetails, normalizeMobile, type IntakeConflict, type IntakeResult, type LookupResult, type UploadLimits } from "@/lib/intake";
 import type { OptionLists } from "@/lib/lists";
 import { formatDateIST, formatDayIST } from "@/lib/ist";
-import { contactText, NOTICE_LANGUAGES, renderNotice, type NoticeLanguage, type NoticeTexts } from "@/lib/notice";
+import { contactText, NOTICE_LANGUAGES, renderNotice, type NoticeTexts } from "@/lib/notice";
+import { CandidateSurface } from "@/components/candidate-surface";
+import { ConsentScreen, type ConsentStage, type ConsentState } from "./consent-screen";
 import { OUTCOME_LABELS } from "@/lib/options";
 import { Camera, type Shot } from "./camera";
 import { DetailsForm, detailsFromPrefill, emptyDetails, toDetailsInput, type DetailsState, type Job } from "./details-form";
@@ -21,8 +23,6 @@ const STEPS = [
 type Step = (typeof STEPS)[number]["key"] | "token";
 const indexOf = (s: Step) => (s === "token" ? STEPS.length : STEPS.findIndex((x) => x.key === s));
 
-type ConsentStage = "handover" | "notice" | "refused" | "handback";
-type ConsentState = { language: NoticeLanguage; agreed: boolean; talentPool: boolean; whatsapp: boolean };
 const noConsent = (): ConsentState => ({ language: "en", agreed: false, talentPool: false, whatsapp: false });
 
 const TOKEN_SECONDS = 30;
@@ -86,6 +86,8 @@ export function IntakeWizard({
   const [requestId, setRequestId] = useState(uuid);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<IntakeConflict | null>(null); // QA-001 / QA-002
+  const [secondReason, setSecondReason] = useState("");
   const [result, setResult] = useState<IntakeResult | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(TOKEN_SECONDS);
 
@@ -166,6 +168,8 @@ export function IntakeWizard({
     setRequestId(uuid());
     setSaving(false);
     setSaveError(null);
+    setConflict(null);
+    setSecondReason("");
     setResult(null);
     setMaxStep(0);
     goTo("mobile");
@@ -247,29 +251,40 @@ export function IntakeWizard({
     const errs: Record<string, string> = {};
     for (const i of parsed.error.issues) errs[i.path[0] === "otherOffer" ? i.path.join(".") : String(i.path[0])] ??= i.message;
     setErrors(errs);
-    requestAnimationFrame(() => document.querySelector("[aria-invalid=true], .text-red-700")?.scrollIntoView({ block: "center" }));
+    // QA-013: the cursor goes to the first field to fix
+    requestAnimationFrame(() => {
+      const bad = document.querySelector<HTMLElement>("[data-step-root] [aria-invalid=true]");
+      const first = bad?.getAttribute("role") === "radiogroup" ? bad.querySelector<HTMLElement>("[tabindex='0']") : bad;
+      first?.scrollIntoView({ block: "center" });
+      first?.focus();
+    });
   }
 
-  function addCvFiles(list: FileList | File[] | null | undefined) {
+  async function addCvFiles(list: FileList | File[] | null | undefined) {
     setCvError(null);
     const incoming = [...(list ?? [])];
     const problems: string[] = [];
-    const ok = incoming.filter((f) => {
-      if (!cvFileKind(f)) problems.push(`${f.name}: use PDF, Word (.docx), JPEG, PNG or WebP`);
+    const ok: File[] = [];
+    for (const f of incoming) {
+      const kind = cvFileKind(f);
+      if (!kind) problems.push(`${f.name}: use PDF, Word (.docx), JPEG, PNG or WebP`);
       else if (f.size > MAX_UPLOAD_BYTES) problems.push(`${f.name}: larger than ${mb} MB`);
-      else return true;
-      return false;
-    });
+      else if (!cvBytesMatch(kind, new Uint8Array(await f.slice(0, 16).arrayBuffer())))
+        problems.push(`${f.name} is not a real ${CV_KIND_LABELS[kind]} file (its contents don't match its name). Save it again as PDF or Word and add it again`);
+      else ok.push(f);
+    }
     const merged = [...cvFiles, ...ok.filter((f) => !cvFiles.some((c) => c.name === f.name && c.size === f.size))];
     if (merged.length > MAX_CV_FILES) problems.push(`At most ${MAX_CV_FILES} files; the rest were not added`);
     setCvFiles(merged.slice(0, MAX_CV_FILES));
     if (problems.length) setCvError(problems.join(" · "));
   }
 
-  async function onSave() {
+  async function onSave(second = false) {
     if (saving || !lookup || !photo) return;
+    if (second && !secondReason.trim()) return setSaveError("Write why this person needs a second visit today.");
     setSaving(true);
     setSaveError(null);
+    setConflict(null);
     const fd = new FormData();
     fd.set(
       "data",
@@ -278,6 +293,8 @@ export function IntakeWizard({
         mobile: lookup.mobile,
         details: toDetailsInput(details),
         consent: { ...consent, noticeVersion: notice.version },
+        expectedCandidateId: lookup.found ? lookup.candidateId : null,
+        secondVisitReason: second ? secondReason.trim() : null,
       }),
     );
     fd.set("photo", photo.blob, "photo.jpg");
@@ -292,6 +309,8 @@ export function IntakeWizard({
       if (res.ok && body?.token) {
         setResult(body as IntakeResult);
         goTo("token");
+      } else if (res.status === 409 && body?.code) {
+        setConflict(body as IntakeConflict);
       } else if (res.status === 401) {
         setSaveError("Your session ended. Sign in again in a new tab, then come back here and press Save.");
       } else {
@@ -468,6 +487,7 @@ export function IntakeWizard({
         <form
           className="card space-y-6"
           aria-label="Candidate details"
+          noValidate // QA-013: our own messages next to each field, no browser bubbles
           data-step-root
           onSubmit={(e) => {
             e.preventDefault();
@@ -514,108 +534,19 @@ export function IntakeWizard({
       )}
 
       {candidateFacing && (
-        // Full screen over the staff header: the candidate only sees the notice.
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-50 px-4 py-8" data-step-root>
-          <div className="mx-auto max-w-3xl space-y-6">
-            {consentStage === "notice" && (
-              <form
-                className="card space-y-5"
-                aria-labelledby="notice-h"
-                lang={consent.language === "hi" ? "hi" : "en"}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (consent.agreed) setConsentStage("handback");
-                }}
-              >
-                <div className="flex justify-end gap-2" role="group" aria-label="Language / भाषा">
-                  {NOTICE_LANGUAGES.map((l) => (
-                    <button
-                      key={l.value}
-                      type="button"
-                      aria-pressed={consent.language === l.value}
-                      onClick={() => setConsent((c) => ({ ...c, language: l.value }))}
-                      className={`h-12 rounded-lg border px-5 text-base font-medium ${
-                        consent.language === l.value ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white"
-                      }`}
-                    >
-                      {l.label}
-                    </button>
-                  ))}
-                </div>
-                <h2 id="notice-h" className="text-2xl font-semibold">{text.title}</h2>
-                {text.paragraphs.map((p, i) => <p key={i} className="text-xl leading-relaxed text-slate-800">{p}</p>)}
-                <div className="space-y-3 pt-2">
-                  {(
-                    [
-                      ["agreed", text.agree, true],
-                      ["talentPool", text.talentPool, false],
-                      ["whatsapp", text.whatsapp, false],
-                    ] as const
-                  ).map(([key, label, required]) => (
-                    <label
-                      key={key}
-                      className={`flex min-h-14 cursor-pointer items-start gap-4 rounded-lg border p-4 text-lg ${
-                        required ? "border-blue-300 bg-blue-50" : "border-slate-200"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        data-autofocus={required || undefined}
-                        checked={consent[key]}
-                        onChange={(e) => setConsent((c) => ({ ...c, [key]: e.target.checked }))}
-                        className="mt-1 size-7 shrink-0 accent-blue-700"
-                      />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                </div>
-                {!consent.agreed && <p className="text-slate-600">{text.required}</p>}
-                <button type="submit" disabled={!consent.agreed} className="btn btn-primary h-16 w-full text-xl">
-                  {text.continue}
-                </button>
-                <button type="button" onClick={() => setConsentStage("refused")} className="btn btn-secondary w-full">
-                  {consent.language === "hi" ? "मैं सहमत नहीं हूँ" : "I do not agree"}
-                </button>
-                <p className="text-center text-xs text-slate-400">Notice {notice.version}</p>
-              </form>
-            )}
-            {consentStage === "handback" && (
-              <section className="card space-y-6 text-center" aria-labelledby="handback-h">
-                <p className="text-5xl" aria-hidden="true">🙏</p>
-                <h2 id="handback-h" className="text-2xl font-semibold">
-                  {consent.language === "hi" ? "धन्यवाद! कृपया स्क्रीन वापस HR की ओर घुमा दें।" : "Thank you! Please turn the screen back to HR."}
-                </h2>
-                <button type="button" data-autofocus onClick={() => goTo("cv")} className="btn btn-primary h-16 w-full text-xl">
-                  HR: continue to CV
-                </button>
-                <button type="button" onClick={() => setConsentStage("notice")} className="btn btn-secondary w-full">
-                  Show the notice again
-                </button>
-              </section>
-            )}
-            {consentStage === "refused" && (
-              <section className="card space-y-6 text-center" aria-labelledby="refused-h">
-                <h2 id="refused-h" className="text-2xl font-semibold">
-                  {consent.language === "hi" ? "कोई बात नहीं। कृपया स्क्रीन वापस HR की ओर घुमा दें।" : "That's fine. Please turn the screen back to HR."}
-                </h2>
-                <p className="text-slate-600">HR: without consent the candidate can&apos;t be registered here. Nothing has been saved.</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConsent((c) => ({ ...c, agreed: false }));
-                    setConsentStage("notice");
-                  }}
-                  className="btn btn-secondary h-14 w-full text-lg"
-                >
-                  Show the notice again
-                </button>
-                <button type="button" onClick={reset} className="btn btn-danger h-14 w-full text-lg">
-                  Cancel this candidate
-                </button>
-              </section>
-            )}
-          </div>
-        </div>
+        // QA-005: a separate candidate-only screen; the staff page underneath is inert.
+        <CandidateSurface label={consent.language === "hi" ? "गोपनीयता सूचना" : "Privacy notice"}>
+          <ConsentScreen
+            stage={consentStage}
+            consent={consent}
+            text={text}
+            versionLabel={`Notice ${notice.version}`}
+            onChange={(p) => setConsent((c) => ({ ...c, ...p }))}
+            onStage={setConsentStage}
+            onContinue={() => goTo("cv")}
+            onCancelCandidate={reset}
+          />
+        </CandidateSurface>
       )}
 
       {step === "cv" && (
@@ -643,7 +574,7 @@ export function IntakeWizard({
             onDrop={(e) => {
               e.preventDefault();
               setDragOver(false);
-              addCvFiles(e.dataTransfer.files);
+              void addCvFiles(e.dataTransfer.files);
             }}
             className={`rounded-xl border-2 border-dashed p-6 text-center ${dragOver ? "border-blue-600 bg-blue-50" : "border-slate-300 bg-slate-50"}`}
           >
@@ -662,8 +593,7 @@ export function IntakeWizard({
               aria-label="CV files"
               data-testid="cv-files"
               onChange={(e) => {
-                addCvFiles(e.target.files);
-                e.target.value = "";
+                void addCvFiles(e.target.files).finally(() => (e.target.value = ""));
               }}
             />
           </div>
@@ -810,6 +740,33 @@ export function IntakeWizard({
             </dl>
           </div>
           {saveError && <p role="alert" className="alert-error">{saveError}</p>}
+          {conflict && (
+            <div role="alert" className="space-y-3 rounded-lg border-2 border-amber-400 bg-amber-50 p-4 text-amber-950" data-testid="intake-conflict">
+              <p className="font-semibold">{conflict.error}</p>
+              <p>
+                <a href={`/dashboard/candidates/${conflict.candidateId}`} target="_blank" rel="noreferrer" className="font-medium underline">
+                  Open their record
+                </a>
+                {conflict.code === "REGISTERED_ELSEWHERE" && (
+                  <>
+                    {" · "}
+                    <button type="button" className="font-medium underline" onClick={() => { setConflict(null); setLookup(null); goTo("mobile"); }}>
+                      Find this mobile again
+                    </button>
+                  </>
+                )}
+              </p>
+              {conflict.canAddSecond && (
+                <div className="space-y-2 border-t border-amber-300 pt-3">
+                  <label htmlFor="second-reason" className="block font-medium">Only if this person really needs a second visit for the same position today: why?</label>
+                  <textarea id="second-reason" className="input min-h-20 w-full" maxLength={300} value={secondReason} onChange={(e) => setSecondReason(e.target.value)} />
+                  <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => void onSave(true)}>
+                    Save a second visit
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {nav(
             "photo",
             <button type="submit" disabled={saving} data-autofocus className="btn btn-primary h-16 px-10 text-xl">

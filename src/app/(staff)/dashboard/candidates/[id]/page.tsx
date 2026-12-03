@@ -21,6 +21,7 @@ import { can, requireStaff } from "@/lib/session";
 import { categoryMap, categoryOf, categoryOptions, contactStates, insights, reasonOptions, risksFor } from "@/lib/rediscovery/data";
 import { ageOn } from "@/lib/intake";
 import { keepText } from "@/lib/retention";
+import { primaryFirst } from "@/lib/rediscovery/summary";
 import { SummaryCard } from "./summary-card";
 import { CorrectDetails, OfferForm, OtherOfferForm, OverrideForm, ResumeButton } from "./profile-actions";
 import { audit } from "@/lib/staff";
@@ -77,6 +78,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
         id: applications.id,
         token: applications.token,
         day: applications.tokenDate,
+        createdAt: applications.createdAt,
         job: jobs.title,
         stage: stages.name,
         outcome: applications.outcome,
@@ -90,6 +92,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
         joinedOn: applications.joinedOn,
         source: applications.source,
         hrNotes: applications.hrNotes,
+        secondVisitReason: applications.secondVisitReason,
         category: applications.rejectCategory,
         by: users.name,
       })
@@ -172,6 +175,8 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
     .map((v) => ({ visit: v, pages: files.filter((f) => f.kind === "cv_page" && f.applicationId === v.id).sort((a, b) => (a.pageNo ?? 0) - (b.pageNo ?? 0)) }))
     .filter((g) => g.pages.length > 0);
   const uploads = files.filter((f) => f.kind === "cv_upload");
+  // QA-003: the visit that describes the person now (a duplicate no-show never hides a Selected visit)
+  const primary = primaryFirst(visits)[0];
   const latestConsent = consentRows[0];
   const inPool = latestConsent?.talentPool && !latestConsent.withdrawnAt;
 
@@ -194,7 +199,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
             {c.email && <span className="break-all"> · {c.email}</span>}
           </p>
           <div className="flex flex-wrap gap-2">
-            {visits[0] && <StatusBadge outcome={visits[0].outcome} stage={visits[0].stage} />}
+            {primary && <StatusBadge outcome={primary.outcome} stage={primary.stage} />}
             {inPool && <Tag>Talent pool</Tag>}
             {latestConsent?.whatsapp && !latestConsent.withdrawnAt && <Tag>WhatsApp OK</Tag>}
           </div>
@@ -250,7 +255,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                 cooling={cooling?.text ?? null}
                 waAllowed={whatsappAllowed(contact.consent)}
                 defaultPurpose={contact.callback ? "callback" : "other"}
-                templates={renderTemplates(settings, { name: c.fullName, company: company.shortName, position: visits[0]?.job ?? "", hr_name: staff.name }, contact.callback ? "callback" : "consent")}
+                templates={renderTemplates(settings, { name: c.fullName, company: company.shortName, position: primary?.job ?? "", hr_name: staff.name }, contact.callback ? "callback" : "consent")}
               />
               {lastDecided || visits.some((v) => v.outcome === "on_hold") ? (
                 <CallbackBox
@@ -258,7 +263,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                   today={today}
                   callback={contact.callback ? { ...contact.callback, dueText: formatDayIST(contact.callback.dueOn) } : null}
                   defaultDay={defaultCallbackDay(lastDecided?.decidedAt ? todayIST(lastDecided.decidedAt) : today, c.noticeDays, settings.callback_default_days)}
-                  reason={callbackReason(visits[0]?.outcome ?? "", lastDecided?.category?.code ?? null, lastDecided?.category?.label ?? null)}
+                  reason={callbackReason(primary?.outcome ?? "", lastDecided?.category?.code ?? null, lastDecided?.category?.label ?? null)}
                 />
               ) : (
                 <p className="text-sm text-slate-600">Call-backs can be set once the candidate has a decision.</p>
@@ -361,6 +366,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                   .join(" · ")}
               </p>
               {v.hrNotes && <p className="rounded-lg bg-slate-50 p-3 text-sm whitespace-pre-line">HR notes: {v.hrNotes}</p>}
+              {v.secondVisitReason && <p className="rounded-lg bg-amber-50 p-3 text-sm whitespace-pre-line">Second visit for this position that day: {v.secondVisitReason}</p>}
 
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-slate-700">Rounds</h4>
@@ -398,8 +404,8 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                 </details>
               )}
 
-              {vi === 0 && canResume && v.outcome === "on_hold" && <ResumeButton applicationId={v.id} />}
-              {vi === 0 && canOffer && (v.outcome === "selected" || v.outcome === "offer_declined") && (
+              {canResume && v.outcome === "on_hold" && <ResumeButton applicationId={v.id} />}
+              {canOffer && (v.outcome === "selected" || v.outcome === "offer_declined") && (
                 <OfferForm
                   applicationId={v.id}
                   offer={{ status: v.offerStatus, offeredCtcLpa: v.offeredCtc === null ? null : rupeesToLpa(v.offeredCtc), joiningDate: v.joiningDate, declineCategory: v.outcome === "offer_declined" ? v.category : null }}
@@ -409,7 +415,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
                   today={todayIST()}
                 />
               )}
-              {vi === 0 && canOverride && (
+              {(vi === 0 || v.id === primary?.id) && canOverride && (
                 <OverrideForm
                   applicationId={v.id}
                   stages={stageRows}

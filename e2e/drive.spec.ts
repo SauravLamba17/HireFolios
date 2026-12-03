@@ -213,14 +213,17 @@ test("A passes the final round → Selected; HR marks C no-show; manager overrid
   await p.getByRole("button", { name: "End of day" }).click();
   await expect(p.getByRole("heading", { name: /Day closed at/ })).toBeVisible();
   const summary = async (k: string) => (await p.getByTestId(`summary-${k}`).innerText()).trim();
-  expect(await summary("Registered")).toBe("4");
-  expect(await summary("Interviews finished")).toBe("3");
-  expect(await summary("Selected")).toBe("1");
-  expect(await summary("Rejected")).toBe("1");
-  expect(await summary("On hold")).toBe("1");
-  expect(await summary("No show")).toBe("1");
-  expect(await summary("Walked away")).toBe("0");
-  expect(await summary("Still waiting")).toBe("0");
+  expect(await summary("registered")).toBe("4");
+  expect(await summary("finished")).toBe("3");
+  expect(await summary("passed")).toBe("1"); // QA-020: same "Selected" as Reports (selected + joined + offer declined)
+  expect(await summary("selected")).toBe("1");
+  expect(await summary("joined")).toBe("0");
+  expect(await summary("offer_declined")).toBe("0");
+  expect(await summary("rejected")).toBe("1");
+  expect(await summary("on_hold")).toBe("1");
+  expect(await summary("no_show")).toBe("1");
+  expect(await summary("withdrawn")).toBe("0");
+  expect(await summary("in_progress")).toBe("0");
   await expect(pages.mgr.getByText("Outcome changed.")).toBeVisible();
   await pages.mgr.goto("/dashboard/drive");
   await expect(pages.mgr.getByRole("heading", { name: /Day closed at/ })).toBeVisible();

@@ -465,6 +465,7 @@ export const applications = pgTable(
     joinedOn: date("joined_on", { mode: "string" }), // actual
     source: text("source"), // how the candidate heard about the opening (src/lib/options.ts)
     hrNotes: text("hr_notes"),
+    secondVisitReason: text("second_visit_reason"), // QA-001: why HR registered a second visit for the same position on the same day
     createdBy: text("created_by").references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

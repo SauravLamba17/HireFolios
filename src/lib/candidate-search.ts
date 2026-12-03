@@ -133,6 +133,9 @@ export type CandidateRow = {
   total: number;
 };
 
+/** SQL twin of primaryFirst() (summary.ts, QA-003): the visit that describes the person now. Alias "a" = applications. */
+export const PRIMARY_VISIT_ORDER = sql`(a.outcome = 'selected' and a.offer_status is distinct from 'declined') desc, a.token_date desc, (a.outcome in ('no_show', 'withdrawn')) asc, a.created_at desc`;
+
 /** One page of the list, or (`all`) every match for an export, capped at EXPORT_MAX rows. */
 export const EXPORT_MAX = 10_000;
 export async function searchCandidates(f: Filters, tenantId: string, opts: { all?: boolean } = {}) {
@@ -146,7 +149,7 @@ export async function searchCandidates(f: Filters, tenantId: string, opts: { all
     left join lateral (
       select a.token, a.token_date, a.outcome, a.job_id, a.current_stage_id from applications a
       where a.tenant_id = c.tenant_id and a.candidate_id = c.id
-      order by a.token_date desc, a.created_at desc limit 1
+      order by ${PRIMARY_VISIT_ORDER} limit 1
     ) la on true
     left join jobs j on j.id = la.job_id
     left join stages s on s.id = la.current_stage_id

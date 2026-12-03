@@ -11,6 +11,7 @@ import { boardState } from "@/lib/drive";
 import { risksFor } from "@/lib/rediscovery/data";
 import { formatDateTimeIST, formatDayIST } from "@/lib/ist";
 import { OUTCOME_LABELS } from "@/lib/options";
+import { DAY_BUCKETS, dayTotals } from "@/lib/reports";
 import { can, ROLE_LABELS, requireStaff } from "@/lib/session";
 import { AddPanel, EndDay, PanelActions, WaitingActions } from "./drive-actions";
 
@@ -21,7 +22,8 @@ const PANEL_BADGE: Record<string, string> = {
   busy: "bg-blue-50 text-blue-800",
   away: "bg-amber-50 text-amber-900",
 };
-const DONE = ["selected", "rejected", "on_hold", "no_show", "withdrawn"] as const;
+// QA-020: every decided outcome has a bucket (joined / offer declined were missing), same order as the day Excel
+const DONE = ["selected", "joined", "offer_declined", "rejected", "on_hold", "no_show", "withdrawn"] as const;
 const iso = (d: Date) => new Date(d).toISOString();
 const clock = (d: Date) => formatDateTimeIST(new Date(d)).split(", ").pop();
 
@@ -44,6 +46,9 @@ export default async function DrivePage() {
   // joining-risk hints for today's selected people (HR-only, Phase 3.6)
   const risks = can(staff.role, "rediscovery") ? await risksFor(staff.tenantId, b.done.filter((d) => d.outcome === "selected").map((d) => d.id)) : new Map();
   const waitingTotal = b.waiting.reduce((n, w) => n + w.cards.length, 0) + b.unqueued.length;
+  const inRoom = b.panels.filter((p) => p.current).length;
+  // QA-020: the same totals as the day Excel and Reports (src/lib/reports.ts dayTotals)
+  const day = dayTotals([...b.done.map((d) => d.outcome), ...Array<string>(waitingTotal + inRoom).fill("in_progress")]);
   const timing =
     b.finishedToday >= 3 && b.averageToday !== null
       ? `Average interview today: ${Math.round(b.averageToday)} min over ${b.finishedToday} finished.`
@@ -79,14 +84,14 @@ export default async function DrivePage() {
           <h2 id="summary-h" className="text-lg font-semibold">Day closed at {clock(b.drive.closedAt)}: summary</h2>
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
-              ["Registered", b.waiting.reduce((n, w) => n + w.cards.length, 0) + b.unqueued.length + b.done.length + b.panels.filter((p) => p.current).length],
-              ["Interviews finished", b.finishedToday],
-              ...DONE.map((o) => [OUTCOME_LABELS[o], counts[o].length] as const),
-              ["Still waiting", waitingTotal],
-            ].map(([k, v]) => (
-              <div key={String(k)} className="rounded-lg bg-slate-50 p-3">
+              ["registered", "Registered", day.walkIns],
+              ["passed", "Selected (passed every round)", day.selected],
+              ["finished", "Interviews finished", b.finishedToday],
+              ...DAY_BUCKETS.map((o) => [o, o === "in_progress" ? "Still waiting or in a room" : o === "selected" ? "Selected, offer pending" : OUTCOME_LABELS[o], day.buckets[o]] as const),
+            ].map(([id, k, v]) => (
+              <div key={String(id)} className="rounded-lg bg-slate-50 p-3">
                 <dt className="text-sm text-slate-600">{k}</dt>
-                <dd className="text-2xl font-semibold" data-testid={`summary-${k}`}>{v}</dd>
+                <dd className="text-2xl font-semibold" data-testid={`summary-${id}`}>{v}</dd>
               </div>
             ))}
           </dl>

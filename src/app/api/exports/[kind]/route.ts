@@ -7,7 +7,8 @@ import { BULK_COLUMNS, CANDIDATE_COLUMNS, DRIVE_COLUMNS, JOINED_COLUMNS, POOL_CO
 import { isUuid } from "@/db";
 import { bulkList, parseBulk, parsePool, searchPool } from "@/lib/rediscovery/pool";
 import { PUSH_STATUSES, type PushStatus } from "@/lib/rediscovery/rank";
-import { formatDateTimeIST, todayIST } from "@/lib/ist";
+import { formatDateTimeIST, formatDayIST, todayIST } from "@/lib/ist";
+import { DAY_BUCKETS, dayTotals } from "@/lib/reports";
 import { OUTCOME_LABELS } from "@/lib/options";
 import { requireStaffApi } from "@/lib/session";
 import { audit } from "@/lib/staff";
@@ -54,15 +55,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
         order by a.created_at`)),
     ].map((r) => ({ ...r, registered_at: time(r.created_at)!, decided_at: time(r.decided) }));
     rows = list.length;
-    const count = (o: string) => list.filter((r) => r.outcome === o).length;
+    // QA-020 / QA-046: the same totals as the drive board and Reports; a real header row; dates as shown to staff
+    const day = dayTotals(list.map((r) => r.outcome));
     const summary = [
-      { k: "Day", v: date },
-      { k: "Walk-ins", v: String(list.length) },
-      ...Object.keys(OUTCOME_LABELS).map((o) => ({ k: OUTCOME_LABELS[o], v: String(count(o)) })),
+      { k: "Walk-ins", v: String(day.walkIns) },
+      { k: "Selected (passed every round)", v: String(day.selected) },
+      ...DAY_BUCKETS.map((o) => ({ k: o === "in_progress" ? "Still waiting or in a room" : o === "selected" ? "Selected, offer pending" : OUTCOME_LABELS[o], v: String(day.buckets[o]) })),
       { k: "Exported at (IST)", v: formatDateTimeIST(new Date()) },
     ];
     body = await toXlsx([
-      { name: "Summary", headers: ["", date], widths: [22, 22], rows: summary.map((r) => [r.k, r.v]) },
+      { name: "Summary", headers: ["Day", formatDayIST(date)], widths: [30, 22], rows: summary.map((r) => [r.k, r.v]) },
       sheet("Candidates", DRIVE_COLUMNS, list),
     ], company);
     filename = `drive-${date}.xlsx`;

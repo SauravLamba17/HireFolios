@@ -126,26 +126,70 @@ function Field({ id, label, error, hint, children }: { id: string; label: string
   );
 }
 
+/**
+ * Radio buttons as one Tab stop (QA-018): Tab lands on the chosen option (or the first), arrow keys move and choose.
+ * aria-invalid on the group so "fix the first field" can find it (QA-013).
+ */
+function Radios<T extends string | boolean>({
+  options,
+  value,
+  onChange,
+  invalid,
+  className,
+  itemClass,
+  ...aria
+}: {
+  options: { value: T; label: string }[];
+  value: T | null;
+  onChange: (v: T) => void;
+  invalid?: boolean;
+  className: string;
+  itemClass: (checked: boolean) => string;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+}) {
+  const current = options.findIndex((o) => o.value === value);
+  const move = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const n = (i + step + options.length) % options.length;
+    onChange(options[n].value);
+    ((e.currentTarget.parentElement?.children[n] as HTMLElement | undefined) ?? null)?.focus();
+  };
+  return (
+    <div role="radiogroup" aria-invalid={invalid || undefined} className={className} {...aria}>
+      {options.map((o, i) => (
+        <button
+          key={String(o.value)}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          tabIndex={i === (current < 0 ? 0 : current) ? 0 : -1}
+          onClick={() => onChange(o.value)}
+          onKeyDown={(e) => move(e, i)}
+          className={itemClass(value === o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function YesNo({ label, value, onChange, error, id }: { id: string; label: string; value: boolean | null; onChange: (v: boolean) => void; error?: string }) {
   return (
     <div>
       <span id={id} className="label">{label}</span>
-      <div role="radiogroup" aria-labelledby={id} className="flex gap-2">
-        {[true, false].map((v) => (
-          <button
-            key={String(v)}
-            type="button"
-            role="radio"
-            aria-checked={value === v}
-            onClick={() => onChange(v)}
-            className={`h-12 flex-1 rounded-lg border text-base font-medium ${
-              value === v ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
-            }`}
-          >
-            {v ? "Yes" : "No"}
-          </button>
-        ))}
-      </div>
+      <Radios
+        aria-labelledby={id}
+        options={[{ value: true, label: "Yes" }, { value: false, label: "No" }]}
+        value={value}
+        onChange={onChange}
+        invalid={Boolean(error)}
+        className="flex gap-2"
+        itemClass={(on) => `h-12 flex-1 rounded-lg border text-base font-medium ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}
+      />
       {error && <p className="mt-1 text-sm font-medium text-red-700">{error}</p>}
     </div>
   );
@@ -189,22 +233,15 @@ export function DetailsForm({
         {jobs.length === 0 ? (
           <p className="alert-error">No open positions. An admin can open one in Settings.</p>
         ) : (
-          <div role="radiogroup" aria-label="Position" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {jobs.map((j) => (
-              <button
-                key={j.id}
-                type="button"
-                role="radio"
-                aria-checked={d.jobId === j.id}
-                onClick={() => onChange({ jobId: j.id })}
-                className={`min-h-14 rounded-lg border px-4 py-2 text-left text-base font-medium ${
-                  d.jobId === j.id ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
-                }`}
-              >
-                {j.title}
-              </button>
-            ))}
-          </div>
+          <Radios
+            aria-label="Position"
+            options={jobs.map((j) => ({ value: j.id, label: j.title }))}
+            value={d.jobId || null}
+            onChange={(v) => onChange({ jobId: v })}
+            invalid={Boolean(errors.jobId)}
+            className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            itemClass={(on) => `min-h-14 rounded-lg border px-4 py-2 text-left text-base font-medium ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}
+          />
         )}
         {errors.jobId && <p className="text-sm font-medium text-red-700">{errors.jobId}</p>}
       </section>

@@ -174,7 +174,9 @@ async function fillDetails(page: Page) {
 async function tabTo(page: Page, target: Locator, max = 120) {
   for (let i = 0; i < max; i++) {
     if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return;
-    await page.keyboard.press("Tab");
+    // A radio group is one Tab stop (QA-018): inside the target's group the arrow keys move to it.
+    const inGroup = await target.evaluate((el) => el.getAttribute("role") === "radio" && el.parentElement === document.activeElement?.parentElement).catch(() => false);
+    await page.keyboard.press(inGroup ? "ArrowRight" : "Tab");
   }
   throw new Error(`Tab never reached ${target}`);
 }

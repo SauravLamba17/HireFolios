@@ -1,12 +1,14 @@
-import { and, asc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { db, isUniqueViolation } from "@/db";
-import { applications, candidateFiles, candidates, consents, dailyCounters, jobs, locations, otherOffers, stages } from "@/db/schema";
+import { applications, candidateFiles, candidates, consents, dailyCounters, jobs, locations, otherOffers, stages, users } from "@/db/schema";
 import { searchTextFor } from "@/lib/candidate-search";
 import { DOCX, sniffType, storageKey, sha256, type FileType } from "@/lib/files";
 import { storage } from "@/lib/storage";
 import { getCompany } from "@/lib/company";
 import { uploadLimits } from "@/lib/config";
-import { firstIssue, makeIntakeRequest, type IntakeResult } from "@/lib/intake";
+import { firstIssue, makeIntakeRequest, type IntakeConflict, type IntakeResult } from "@/lib/intake";
+import { getSettings } from "@/lib/rediscovery/settings-db";
+import { formatDateTimeIST } from "@/lib/ist";
 import { getOptionLists } from "@/lib/lists-db";
 import { getActiveNotice } from "@/lib/notice-db";
 import { todayIST } from "@/lib/ist";
@@ -22,15 +24,25 @@ const bad = (error: string, status = 400) => Response.json({ error }, { status }
 class StorageDown extends Error {}
 
 class IntakeError extends Error {}
+/** This very request was saved by a parallel call (double tap): answer with that result. */
+class AlreadySaved extends Error {}
+/** The same person is already registered (QA-001 / QA-002): 409 with who / when, nothing saved. */
+class Conflict extends Error {
+  constructor(public body: IntakeConflict) {
+    super(body.error);
+  }
+}
 
 type Upload = { kind: "photo" | "cv_page" | "cv_upload"; type: FileType; data: Uint8Array; pageNo: number | null };
+
+const TYPE_NAMES: Record<FileType, string> = { "application/pdf": "PDF", [DOCX]: "Word (.docx)", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP" };
 
 async function readUpload(v: FormDataEntryValue | null, max: number, allowed: FileType[], what: string): Promise<Omit<Upload, "kind" | "pageNo"> | string | null> {
   if (!(v instanceof Blob) || v.size === 0) return null;
   if (v.size > max) return `${what} is larger than ${Math.round(max / 1024 / 1024)} MB.`;
   const data = new Uint8Array(await v.arrayBuffer());
   const type = sniffType(data);
-  if (!type || !allowed.includes(type)) return `${what} must be ${allowed.map((t) => t.split("/")[1].toUpperCase()).join(" or ")}.`;
+  if (!type || !allowed.includes(type)) return `${what} is not a real ${allowed.map((t) => TYPE_NAMES[t]).join(", ").replace(/, ([^,]*)$/, " or $1")} file.${allowed.includes("application/pdf") ? " Remove it and add it again (save it as PDF or Word first)." : ""}`;
   return { type, data };
 }
 
@@ -108,7 +120,7 @@ export async function POST(req: Request) {
   const [lists, notice, company] = await Promise.all([getOptionLists(staff.tenantId), getActiveNotice(staff.tenantId), getCompany(staff.tenantId)]);
   const parsed = makeIntakeRequest(lists).safeParse(raw);
   if (!parsed.success) return bad(firstIssue(parsed.error));
-  const { clientRequestId, mobile, details: d, consent } = parsed.data;
+  const { clientRequestId, mobile, details: d, consent, expectedCandidateId, secondVisitReason } = parsed.data;
   if (consent.noticeVersion !== notice.version) return bad("The privacy notice changed. Show it to the candidate again.");
 
   // A retry of a save that already went through (the browser lost the reply): same answer, nothing new.
@@ -130,7 +142,7 @@ export async function POST(req: Request) {
   const cvFiles = form.getAll("cvFile");
   if (cvFiles.length > L.maxCvFiles) return bad(`At most ${L.maxCvFiles} CV files.`);
   for (const [i, f] of cvFiles.entries()) {
-    const file = await readUpload(f, L.maxUploadBytes, ["application/pdf", DOCX, "image/jpeg", "image/png", "image/webp"], cvFiles.length > 1 ? `CV file ${i + 1}` : "The CV file");
+    const file = await readUpload(f, L.maxUploadBytes, ["application/pdf", DOCX, "image/jpeg", "image/png", "image/webp"], f instanceof File && f.name ? `The CV file "${f.name}"` : `CV file ${i + 1}`);
     if (typeof file === "string") return bad(file);
     if (file) uploads.push({ kind: "cv_upload", pageNo: null, ...file });
   }
@@ -157,6 +169,55 @@ export async function POST(req: Request) {
         .orderBy(asc(locations.createdAt))
         .limit(1);
       if (!stage || !location) throw new IntakeError("Intake is not set up yet (no stage or location). Ask your admin.");
+
+      // QA-002: one save at a time per mobile in this tenant (two desks, same moment); released at commit / rollback
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`intake:${tenant}:${mobile}`}, 0))`);
+      // A double-tapped Save waited for the lock while its twin saved: answer with that save (same token), not a 409.
+      const [twin] = await tx.select({ id: applications.id }).from(applications).where(and(eq(applications.tenantId, tenant), eq(applications.clientRequestId, clientRequestId)));
+      if (twin) throw new AlreadySaved();
+      const [existing] = await tx
+        .select({ id: candidates.id })
+        .from(candidates)
+        .where(and(eq(candidates.tenantId, tenant), eq(candidates.mobile, mobile)));
+      const today = todayIST();
+      const lastToday = async (candidateId: string, jobId?: string) => {
+        const [v] = await tx
+          .select({ token: applications.token, at: applications.createdAt, by: users.name, jobId: applications.jobId })
+          .from(applications)
+          .leftJoin(users, eq(users.id, applications.createdBy))
+          .where(and(eq(applications.tenantId, tenant), eq(applications.candidateId, candidateId), eq(applications.tokenDate, today), ...(jobId ? [eq(applications.jobId, jobId)] : [])))
+          .orderBy(desc(applications.createdAt))
+          .limit(1);
+        return v;
+      };
+      if (existing && expectedCandidateId !== undefined && existing.id !== expectedCandidateId) {
+        // HR looked this mobile up as new (or as someone else) and another desk saved it since: never overwrite them.
+        const v = await lastToday(existing.id);
+        throw new Conflict({
+          code: "REGISTERED_ELSEWHERE",
+          error: v
+            ? `Already registered by ${v.by ?? "another desk"} at ${formatDateTimeIST(v.at)} (token ${v.token}). Nothing was saved: open their record, or press Find again.`
+            : "This mobile number was registered on another desk a moment ago. Nothing was saved: press Find again.",
+          candidateId: existing.id,
+          token: v?.token ?? null,
+          by: v?.by ?? null,
+          at: v?.at.toISOString() ?? null,
+          canAddSecond: false,
+        });
+      }
+      if (existing && !secondVisitReason && (await getSettings(tenant, tx)).intake_one_visit_per_day) {
+        const v = await lastToday(existing.id, job.id);
+        if (v)
+          throw new Conflict({
+            code: "ALREADY_TODAY",
+            error: `Already registered today for this position: token ${v.token}, by ${v.by ?? "another desk"} at ${formatDateTimeIST(v.at)}. Nothing was saved.`,
+            candidateId: existing.id,
+            token: v.token,
+            by: v.by,
+            at: v.at.toISOString(),
+            canAddSecond: true,
+          });
+      }
 
       const profile = {
         fullName: d.fullName,
@@ -185,7 +246,6 @@ export async function POST(req: Request) {
         .onConflictDoUpdate({ target: [candidates.tenantId, candidates.mobile], set: { ...profile, searchText, updatedAt: new Date() } })
         .returning({ id: candidates.id, inserted: sql<boolean>`xmax = 0` });
 
-      const today = todayIST();
       const [counter] = await tx
         .insert(dailyCounters)
         .values({ tenantId: tenant, counterDate: today, lastValue: 1 })
@@ -206,6 +266,7 @@ export async function POST(req: Request) {
           clientRequestId,
           source: d.source,
           hrNotes: d.hrNotes,
+          secondVisitReason: existing ? secondVisitReason : null,
           createdBy: staff.id,
           // Time of registration = when the token was issued (the counter row lock orders parallel
           // intakes), not when the transaction began; the drive queue orders first-round walk-ins by it.
@@ -273,12 +334,18 @@ export async function POST(req: Request) {
           returning: !cand.inserted,
           cvPages: uploads.filter((u) => u.kind === "cv_page").length,
           cvUpload: uploads.some((u) => u.kind === "cv_upload"),
+          secondVisit: Boolean(existing && secondVisitReason), // the reason itself stays on the visit (free text)
         },
       });
     });
   } catch (e) {
     if (written.length) await storage().delete(written).catch(() => {}); // the database rolled back: drop its files too
     if (e instanceof IntakeError) return bad(e.message);
+    if (e instanceof Conflict) return Response.json(e.body, { status: 409 });
+    if (e instanceof AlreadySaved) {
+      const again = await resultFor(staff.tenantId, clientRequestId);
+      if (again) return Response.json(again);
+    }
     if (e instanceof StorageDown) {
       log.error("intake.storage_failed", { driver: storage().driver, error: e.message });
       return bad("The photo and CV could not be stored (file storage is not reachable), so nothing was saved. Everything typed is still here: press Save again in a minute.", 503);

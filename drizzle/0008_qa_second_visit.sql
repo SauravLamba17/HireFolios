@@ -1,0 +1,1 @@
+ALTER TABLE "applications" ADD COLUMN "second_visit_reason" text;

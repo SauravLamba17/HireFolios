@@ -101,7 +101,7 @@ describe("intake schema (shared by the browser and the server)", () => {
     const next = new Date(`${latestAdultDob()}T00:00:00Z`);
     next.setUTCDate(next.getUTCDate() + 1);
     const dob17 = next.toISOString().slice(0, 10); // one day short of 18
-    expect(firstError(IntakeDetails.safeParse(details({ dateOfBirth: dob17 })))).toMatch(/at least 18/);
+    expect(firstError(IntakeDetails.safeParse(details({ dateOfBirth: dob17 })))).toMatch(/Under 18/);
     expect(IntakeDetails.safeParse(details({ dateOfBirth: latestAdultDob() })).success).toBe(true);
   });
 

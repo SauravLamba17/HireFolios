@@ -17,6 +17,18 @@ export function cvFileKind(f: { name: string; type: string }): "pdf" | "docx" | 
   return null;
 }
 
+/**
+ * QA-011: do the first bytes match the kind the file claims to be? Checked when HR adds a CV file, so a renamed text
+ * file is refused at once with its name instead of at Save. The server still sniffs the whole file (src/lib/files.ts).
+ */
+export function cvBytesMatch(kind: "pdf" | "docx" | "image", b: Uint8Array): boolean {
+  const ascii = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+  if (kind === "pdf") return ascii(0, 5) === "%PDF-";
+  if (kind === "docx") return b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+  return (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || (b[0] === 0x89 && ascii(1, 4) === "PNG") || (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP");
+}
+export const CV_KIND_LABELS = { pdf: "PDF", docx: "Word (.docx)", image: "image" } as const;
+
 /** Indian mobile → 10 digits starting 6-9, or null. Accepts +91 / 0091 / 91 / leading 0, spaces, dashes. */
 export function normalizeMobile(raw: string): string | null {
   let d = raw.replace(/[\s\-().]/g, "").replace(/^(\+91|0091)/, "");
@@ -74,13 +86,18 @@ export const Mobile = z.string("Enter the mobile number").transform((v, ctx) => 
 // Fields that do not depend on the lists (also used to correct a candidate's identity on the profile).
 export const BaseDetails = z.object({
   jobId: z.uuid("Choose a position"),
-  fullName: z.string("Enter the full name").trim().min(2, "Enter the full name").max(100, "Name is too long"),
+  fullName: z
+    .string("Enter the full name")
+    .trim()
+    .min(2, "Enter the full name")
+    .max(100, "Name is too long")
+    .transform((v) => v.replace(/\s+/g, " ")), // QA-004: "Rahul   Kumar" -> "Rahul Kumar"
   dateOfBirth: z
     .string("Enter the date of birth")
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date of birth")
     .refine(isRealDay, "Enter a real date of birth")
     .refine((v) => v >= "1940-01-01" && v <= todayIST(), "Enter a real date of birth")
-    .refine((v) => ageOn(v, todayIST()) >= MIN_AGE, `Candidate must be at least ${MIN_AGE} years old`),
+    .refine((v) => ageOn(v, todayIST()) >= MIN_AGE, `Under ${MIN_AGE}: this candidate can't be registered. Check the date of birth with them.`), // QA-012
   email: z
     .string()
     .trim()
@@ -140,6 +157,11 @@ export const makeIntakeRequest = (lists: OptionLists) =>
     mobile: Mobile,
     details: makeIntakeDetails(lists),
     consent: Consent,
+    // QA-002: what the lookup told HR: a new mobile, or the candidate it found. If that changed before Save
+    // (another desk registered the same mobile), the save is refused instead of overwriting their record.
+    expectedCandidateId: z.uuid().nullable().optional(), // undefined: an older client (scripts) that does not say
+    // QA-001: HR deliberately registers a second visit for the same position today (reason kept on the visit)
+    secondVisitReason: text(300, "Reason is too long (300 characters max)").optional().default(null),
   });
 
 export type IntakeDetailsInput = z.input<ReturnType<typeof makeIntakeDetails>>;
@@ -156,6 +178,18 @@ export type IntakeResult = {
   jobTitle: string;
   returning: boolean;
   duplicates: { id: string; fullName: string; mobileLast4: string; reason: "same email" | "similar name and same date of birth" }[];
+};
+
+/** POST /api/intake 409: the same person is already registered (QA-001 / QA-002). HR-only. */
+export type IntakeConflict = {
+  error: string;
+  code: "ALREADY_TODAY" | "REGISTERED_ELSEWHERE";
+  candidateId: string;
+  token: string | null;
+  by: string | null;
+  at: string | null; // ISO time of that registration
+  /** ALREADY_TODAY only: HR may still add a second visit with a reason */
+  canAddSecond: boolean;
 };
 
 /** Saved details of a returning candidate, used to prefill the form (any field may be missing). */

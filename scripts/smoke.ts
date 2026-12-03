@@ -225,7 +225,15 @@ async function main() {
     check("no cooldown without a rejection", j.cooldown === null, j.cooldown);
     const photoId: string = j.photoFileId;
 
+    // QA-001: the same person, same position, same day is refused (409) unless HR gives a reason
     r = await postIntake({ ...req1, clientRequestId: crypto.randomUUID() }, { photo: true });
+    j = await r.json();
+    check("same position again today → 409 ALREADY_TODAY, nothing saved", r.status === 409 && j.code === "ALREADY_TODAY" && j.token === "A-001" && (await db.$count(s.applications, eq(s.applications.candidateId, first.candidateId))) === 1, j);
+    // QA-002: a desk that looked the mobile up as new must not overwrite the record another desk just saved
+    r = await postIntake({ ...req1, clientRequestId: crypto.randomUUID(), expectedCandidateId: null }, { photo: true });
+    j = await r.json();
+    check("looked up as new but saved meanwhile → 409 REGISTERED_ELSEWHERE", r.status === 409 && j.code === "REGISTERED_ELSEWHERE" && j.candidateId === first.candidateId, j);
+    r = await postIntake({ ...req1, clientRequestId: crypto.randomUUID(), secondVisitReason: "Smoke: deliberate second visit" }, { photo: true });
     j = await r.json();
     check("second visit → A-002, marked returning", r.status === 201 && j.token === "A-002" && j.returning === true, j);
 

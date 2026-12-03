@@ -7,8 +7,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { formatDayIST } from "@/lib/ist";
 import type { QuickLookRow } from "@/lib/rediscovery/quicklook";
+import { CANDIDATE_SCREEN_FLAG, useCandidateFacing } from "./candidate-surface";
 
 export function QuickLook() {
+  const candidateFacing = useCandidateFacing();
   const router = useRouter();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -27,6 +29,7 @@ export function QuickLook() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
+      if (document.body.dataset[CANDIDATE_SCREEN_FLAG]) return; // a candidate is looking at the screen (QA-005)
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || t.closest("input, textarea, select, [contenteditable=true]")) return;
       e.preventDefault();
       reveal();
@@ -74,6 +77,7 @@ export function QuickLook() {
   const optId = (i: number) => `${id}-opt-${i}`;
   const showList = open && q.trim() !== "" && state !== "idle";
 
+  if (candidateFacing) return null; // never inside a candidate-facing screen
   return (
     <div className="relative shrink-0">
       <button

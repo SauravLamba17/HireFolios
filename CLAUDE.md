@@ -126,6 +126,8 @@ Read `PROGRESS.md` first and continue from where it stops.
   screens refresh. Outcome dates come from `outcomeDates()` in `flow.ts`.
 - Raw `db.execute(sql...)` rows return timestamps as strings: convert with `toDate` (drive.ts) before date maths.
 - The lobby TV (`display` role) must never receive names, photos or mobiles.
+- Candidate-facing screens (consent, lobby TV, any future QR page) render inside `CandidateSurface` (`src/components/candidate-surface.tsx`): the staff page underneath is inert, staff shortcuts are off, and they never import staff-only components (`src/lib/candidate-facing.test.ts` enforces it). QA-005.
+- Intake: one visit per person per position per IST day (setting `intake_one_visit_per_day`); a second one needs a reason. Saves of the same mobile are serialised by an advisory lock; the client sends `expectedCandidateId`. The visit that describes a person now is `primaryFirst()` / `PRIMARY_VISIT_ORDER`, never just the latest row. QA-001/002/003.
 - Offers and joining only through `recordOffer` / `markJoined` (drive.ts), rules in `offerOutcome` / `canMarkJoined` (flow.ts).
 - Deleting candidate data only through `purge.ts` / `privacy.ts`: never joined, talent-pool or recently-visited candidates
   (`candidateErasable` in retention.ts). Delete files (`storage().delete(keys)`) only after the transaction commits.

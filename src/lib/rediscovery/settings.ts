@@ -6,9 +6,10 @@ type NumSpec = { kind: "number"; default: number; min: number; max: number; step
 type BoolSpec = { kind: "boolean"; default: boolean; label: string; help: string; group: Group };
 type TextSpec = { kind: "text"; default: string; max: number; label: string; help: string; group: Group; multiline?: boolean };
 type Spec = NumSpec | BoolSpec | TextSpec;
-export type Group = "scores" | "contact" | "risk" | "bulk" | "weights" | "templates";
+export type Group = "intake" | "scores" | "contact" | "risk" | "bulk" | "weights" | "templates";
 
 export const GROUPS: Record<Group, string> = {
+  intake: "Intake",
   scores: "Scores and keep period",
   contact: "Contact and call-backs",
   risk: "Joining-risk hints",
@@ -30,6 +31,14 @@ const tpl = (d: string, label: string): TextSpec => ({
 });
 
 export const SETTINGS = {
+  // QA-001: one visit per person per position per day; HR can still add a second one with a reason (audited)
+  intake_one_visit_per_day: {
+    kind: "boolean",
+    default: true,
+    label: "One visit per person per position per day",
+    help: "A second registration of the same mobile for the same position on the same day is refused unless HR gives a reason (kept on the visit and in the audit log).",
+    group: "intake",
+  } satisfies BoolSpec,
   score_threshold: num(3.5, 1, 5, 0.1, "Strong score (of 5)", "Average interview score from which a person counts as strong for suggestions and ranking. Inclusive: 3.5 counts at 3.5.", "scores"),
   talent_pool_keep_months: num(24, 1, 60, 1, "Talent pool keep period (months)", "Talent-pool candidates are kept this long after their last visit or last consent renewal, then the deletion job removes them.", "scores"),
   contact_cooling_days: num(30, 0, 365, 1, "Cooling period (days)", "Contacted fewer days ago than this: HR sees a soft warning before contacting again (never blocks).", "contact"),
@@ -115,6 +124,12 @@ export const SettingsPatch = z
         return z.NEVER;
       }
       (out as Record<string, unknown>)[k] = r.data;
+    }
+    // QA-033: a ranking needs at least one weight above 0
+    const w = Object.entries(out).filter(([k]) => k.startsWith("rank_weight_"));
+    if (w.length === 6 && w.every(([, v]) => v === 0)) {
+      ctx.addIssue({ code: "custom", message: "At least one ranking weight must be above 0, otherwise every person gets the same score." });
+      return z.NEVER;
     }
     if (Object.keys(out).length === 0) {
       ctx.addIssue({ code: "custom", message: "Nothing to save" });

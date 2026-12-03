@@ -509,3 +509,28 @@ QA-051 (contrast, names), QA-021 (TV), QA-032 (cost view for managers), QA-037 (
 **Can wait:**
 QA-010, QA-013, QA-014, QA-015, QA-017–QA-019, QA-024–QA-028, QA-031, QA-034, QA-035, QA-040–QA-042, QA-044, QA-046–QA-048,
 QA-050, QA-052–QA-054.
+
+---
+
+## Fix log (Phase 6, December 2026)
+
+Status: **fixed** · **partly** (what is left is said) · **deferred** (reason). "Before / after" are screenshot names:
+before = `qa/screenshots/` (the review), after = `qa/screenshots/fixes/` (both gitignored). Every fix was re-tested by
+repeating the reviewer's steps in a headed Chrome with the same role(s), in the demo tenant or a throwaway tenant.
+
+### Group A — before the HR demo
+
+| QA ID | Status | What changed | How re-tested (before → after) |
+|---|---|---|---|
+| QA-005 | fixed | Consent is a separate candidate-only screen (`CandidateSurface`, portal into `<body>`): everything else on the page is `inert`, "/" and Esc are swallowed, the quick-look renders nothing inside it, "Back to HR" needs a confirmed click. `src/lib/candidate-facing.test.ts` fails if the consent screen or the lobby TV ever imports staff-only components | Reviewer steps ("/", type, ↓, Enter; Tab ×14; click on the header area): stays on the notice, Tab cycles inside it. `e2e/qa-fixes.spec.ts` QA-005. 019/019b/020/112 → A1-QA005-after-slash-enter, A1-QA005-consent-1366/1024/1920, A1-QA005-back-to-hr-confirm |
+| QA-001 | fixed | Server rule: one visit per person per position per IST day (Settings → Rediscovery → Intake, on by default). A second one needs a reason, kept on the visit (`applications.second_visit_reason`, migration 0008) and flagged in the audit (`secondVisit: true`, no free text) | Same mobile + position again → "Already registered today for this position: token D-013, by … at …", nothing saved; "Save a second visit" with a reason works. Smoke (3 new checks), e2e QA-001. 040 → A2-QA001-same-day-refused |
+| QA-002 | fixed | Intake takes a per-mobile advisory lock (`pg_advisory_xact_lock`) and sends the candidate the lookup found; if another desk saved the mobile meanwhile the save is refused with "Already registered by <HR> at <time> (token …) — open their record / find again". A double-tapped Save still gets the same token | Two desks, same new mobile, Save at the same moment: one token, one "Already registered by Neha HR Two at … (token D-013)", one candidate and one visit, the winner's name kept. e2e QA-002 (twice), smoke. 038/039 → A2-QA002-race-desk1/2 |
+| QA-003 | fixed | "The visit that describes the person now" = `primaryFirst()` (summary.ts) and its SQL twin `PRIMARY_VISIT_ORDER` (candidate list): a Selected visit with an open offer comes first, and a no-show / walk-away never hides another visit of the same day. Profile header, summary card, quick-look line and list status use it; the offer box shows on every Selected / declined visit, Resume on every on-hold visit | Second visit (with reason) marked no-show on the board: profile still "Selected", offer box present, list "Selected". Unit tests (4), e2e QA-003. 060 → A2-QA003-profile-selected-kept. Dry run for old data: 0 same-day duplicates in the dev database, so no backfill was needed |
+| QA-004 | fixed | Names: inner spaces collapsed ("Rahul   Kumar" → "Rahul Kumar") at intake and in corrections | Unit test |
+| QA-011 | fixed | CV files are checked by their first bytes when added: "fake.pdf is not a real PDF file (its contents don't match its name)…"; the server message names the file and uses plain type names | Reviewer steps (text file named .pdf): refused at once. Unit test. 030 → A3-QA011-fake-pdf-refused |
+| QA-012 | fixed | Under 18: "Under 18: this candidate can't be registered. Check the date of birth with them." next to the field (same rule in corrections) | DOB 2010: message shown, cursor on the field. Unit test. 037 → A3-QA012-under18-message |
+| QA-013 | fixed | Details form: `noValidate` (no browser bubbles), the cursor moves to the first field to fix | Empty Next: focus on the position choice; under-18: focus on DOB |
+| QA-018 | fixed | Position and Yes/No answers are one Tab stop each; arrow keys move and choose | Keyboard run |
+| QA-020 | fixed | One source of truth `dayTotals()` (src/lib/reports.ts) for the board's end-of-day summary and the day Excel, with Reports' meaning of "Selected" (selected + joined + offer declined); every outcome has a bucket and the buckets add up to the walk-ins | Day with selected, joined, offer declined, no-show, 9 waiting: board, day Excel and Reports all "14 walk-ins, 4 selected", buckets 9+2+1+1+1 = 14. Unit test, e2e drive spec. 107 → A4-QA020-end-of-day-summary |
+| QA-033 | fixed | All-zero ranking weights refused ("At least one ranking weight must be above 0…") | Unit test |
+| QA-046 (part) | partly | Day Excel: real header row ("Day", "02 Dec 2026"), labels as on the board. Candidate export columns: see Group C | Excel read back |

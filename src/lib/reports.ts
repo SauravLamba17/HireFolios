@@ -48,3 +48,21 @@ export function barWidths<T extends { n: number }>(rows: T[]) {
   const max = Math.max(0, ...rows.map((r) => r.n));
   return rows.map((r) => ({ ...r, pct: max ? Math.round((r.n / max) * 100) : 0 }));
 }
+
+// QA-020: one source of truth for a day's numbers (drive board summary, day Excel and Reports agree).
+/** Passed every round: Selected now, joined later, or declined the offer. Reports' "Selected" counts the same. */
+export const SELECTED_OUTCOMES = ["selected", "joined", "offer_declined"] as const;
+/** Every visit sits in exactly one bucket, so the buckets add up to the walk-ins. */
+export const DAY_BUCKETS = ["in_progress", "selected", "joined", "offer_declined", "rejected", "on_hold", "no_show", "withdrawn"] as const;
+export type DayBucket = (typeof DAY_BUCKETS)[number];
+
+export function dayTotals(outcomes: string[]) {
+  const buckets = Object.fromEntries(DAY_BUCKETS.map((b) => [b, outcomes.filter((o) => o === b).length])) as Record<DayBucket, number>;
+  return {
+    walkIns: outcomes.length,
+    selected: outcomes.filter((o) => (SELECTED_OUTCOMES as readonly string[]).includes(o)).length,
+    buckets,
+    /** true when every visit is in a bucket (an unknown outcome would break it) */
+    addsUp: DAY_BUCKETS.reduce((n, b) => n + buckets[b], 0) === outcomes.length,
+  };
+}

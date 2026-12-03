@@ -178,12 +178,25 @@ export function summarizeVisit(v: VisitInput, cards: CardInput[]): VisitSummary 
   return { id: v.id, day: v.day, job: v.job, outcome: v.outcome, status, statusLabel: label, rounds, avg, strongest, weakest, notes, decidedAt: v.decidedAt, category: v.category, reason, cost: { expected: v.costExpected, budget: v.costBudget }, line };
 }
 
+/**
+ * Visits ordered so the first is the one that describes the person now (QA-003): a Selected visit still waiting for
+ * its offer / joining comes first; otherwise the latest day, where a no-show or walk-away never hides another visit of
+ * the same day. The SQL twin is PRIMARY_VISIT_ORDER in src/lib/candidate-search.ts.
+ */
+export function primaryFirst<T extends { day: string; createdAt: Date; outcome: string; offerStatus: string | null }>(visits: T[]): T[] {
+  const open = (v: T) => (v.outcome === "selected" && v.offerStatus !== "declined" ? 1 : 0);
+  const gone = (v: T) => (v.outcome === "no_show" || v.outcome === "withdrawn" ? 1 : 0);
+  return [...visits].sort((a, b) => open(b) - open(a) || b.day.localeCompare(a.day) || gone(a) - gone(b) || b.createdAt.getTime() - a.createdAt.getTime());
+}
+
 const FINAL: Outcome[] = ["selected", "joined", "rejected", "no_show", "withdrawn", "offer_declined"];
 
 export function summarize(visits: VisitInput[], cards: CardInput[]): CandidateSummary {
   const ordered = [...visits].sort((a, b) => b.day.localeCompare(a.day) || b.createdAt.getTime() - a.createdAt.getTime());
   const out = ordered.map((v) => summarizeVisit(v, cards));
-  const latest = out[0] ?? null;
+  // "latest" = the visit that describes the person now (primaryFirst), not just the last registered one
+  const primaryId = primaryFirst(visits)[0]?.id;
+  const latest = out.find((v) => v.id === primaryId) ?? null;
   const lastDecided =
     [...out]
       .filter((v) => FINAL.includes(v.outcome) && v.decidedAt)
