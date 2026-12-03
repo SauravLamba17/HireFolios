@@ -43,19 +43,27 @@ export function LoginForm() {
         const code = String(form.get("code")).replace(/\s/g, "");
         const { error } = step === "totp" ? await authClient.twoFactor.verifyTotp({ code }) : await authClient.twoFactor.verifyBackupCode({ code });
         if (error) {
-          // QA-048: after too many wrong codes the plugin refuses every code for this sign-in (or locks two-factor for a while):
-          // say that, instead of "not right", which made a valid recovery code look used
+          // QA-048 / QA-103: after too many wrong codes the plugin ends this sign-in, so no code can work any more (and a
+          // valid recovery code would look "already used"): back to email and password, with the reason.
           const code2 = (error as { code?: string }).code;
+          if (code2 === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE" || code2 === "INVALID_TWO_FACTOR_COOKIE") {
+            setStep("password");
+            setError(
+              code2 === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"
+                ? "Too many wrong codes for this sign-in. Sign in with your password again, then enter a code."
+                : "This sign-in has expired. Sign in with your password again, then enter a code.",
+            );
+            setPending(false);
+            return;
+          }
           setError(
-            code2 === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"
-              ? "Too many wrong codes for this sign-in. Start again: sign in with your password, then enter a code."
-              : code2 === "ACCOUNT_TEMPORARILY_LOCKED"
-                ? "Too many wrong codes: two-factor sign-in is locked for 15 minutes. Wait, or ask your admin to reset your two-factor."
-                : error.status === 401 || error.status === 400
-              ? step === "totp"
-                ? "That code is not right. Use the current 6-digit code from your authenticator app."
-                : "That recovery code is not right or was already used."
-              : messageFor(error.status, error.message, error.code),
+            code2 === "ACCOUNT_TEMPORARILY_LOCKED"
+              ? "Too many wrong codes: two-factor sign-in is locked for 15 minutes. Wait, or ask your admin to reset your two-factor."
+              : error.status === 401 || error.status === 400
+                ? step === "totp"
+                  ? "That code is not right. Use the current 6-digit code from your authenticator app."
+                  : "That recovery code is not right or was already used."
+                : messageFor(error.status, error.message, error.code),
           );
           setPending(false);
           return;
@@ -76,7 +84,8 @@ export function LoginForm() {
             <label htmlFor="email" className="label">
               Email
             </label>
-            <input id="email" name="email" type="email" autoComplete="username" required className="input" />
+            {/* back here after the code step ended (QA-103): the keyboard starts in the email box again */}
+            <input id="email" name="email" type="email" autoComplete="username" required className="input" autoFocus={error !== null} />
           </div>
           <div>
             <label htmlFor="password" className="label">

@@ -113,6 +113,32 @@ test("two-factor: enrol with an authenticator, sign in with a code, then with a 
     await c3.close();
   }
 
+  // QA-103: too many wrong codes end this sign-in → back to email and password with the reason; then a valid recovery code works
+  const c5 = await ctx(browser);
+  const p5 = await c5.newPage();
+  await signInTyped(p5, who.hr);
+  await p5.getByRole("button", { name: /Use a recovery code/ }).click();
+  for (let i = 0; i < 8 && (await p5.getByLabel("Recovery code").count()); i++) {
+    const answered = p5.waitForResponse((r) => r.url().includes("/two-factor/verify-backup-code"));
+    await p5.getByLabel("Recovery code").fill(`wrong${i}code`);
+    await p5.getByRole("button", { name: "Verify" }).click();
+    await answered;
+    await expect(p5.getByRole("button", { name: /^(Verify|Sign in)$/ })).toBeEnabled(); // the form has taken the answer in
+  }
+  await expect(alert(p5)).toContainText("Too many wrong codes for this sign-in. Sign in with your password again");
+  await expect(p5.getByLabel("Email")).toBeVisible(); // the code box is gone: no code can be refused as "already used"
+  await expect(p5.getByLabel("Email")).toBeFocused(); // the keyboard starts there again
+  await expect(p5.getByLabel("Recovery code")).toHaveCount(0);
+  await paceSignIn();
+  await p5.getByLabel("Email").fill(who.hr.email);
+  await p5.getByLabel("Password").fill(who.hr.password);
+  await submitSignIn(p5);
+  await p5.getByRole("button", { name: /Use a recovery code/ }).click();
+  await p5.getByLabel("Recovery code").fill(codes[1]);
+  await p5.getByRole("button", { name: "Verify" }).click();
+  await expect(p5.locator("header")).toBeVisible();
+  await c5.close();
+
   // admin resets it (lost phone, no recovery codes): HR signs in with the password only
   const a = await ctx(browser);
   const pa = await a.newPage();
