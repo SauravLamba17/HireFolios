@@ -598,6 +598,61 @@ External click-by-click review in a real (headed) Chrome, every role at once, de
   published notice changes when retention changes), QA-039 ("Correct details" covers only 5 fields).
 - Fix order (before the HR demo / before go-live / later) is in section 8 of the report.
 
+## Phase 6 — QA fixes ✅ (2026-12-03, Fix log at the end of docs/QA-REVIEW-2026-12.md)
+
+Fixes for the December 2026 QA review, in its order (before the HR demo / before go-live / quick wins). Commits:
+`fix(qa-a)` 9b97394, `fix(qa-b)` 69e1ad4, `chore: stall guard` a139a13, `fix(qa-c)` 5b8f363 (local, not pushed).
+
+| Severity | Fixed | Partly | Deferred |
+|---|---|---|---|
+| Major (7) | 7 | 0 | 0 |
+| Minor (34) | 32 | 1 (QA-041) | 1 (QA-028) |
+| Cosmetic (4) | 4 | 0 | 0 |
+| Suggestion (9) | 7 | 1 (QA-053) | 1 (QA-019) |
+
+- Group A (HR demo): consent screen isolated from the staff UI (`CandidateSurface`, import guard test); one visit per person per
+  position per day with a reasoned second visit and a per-mobile advisory lock (migration 0008); the visit that describes the
+  person now (`primaryFirst`); one source of truth for the day's totals (`dayTotals`); CV byte check, under-18 message,
+  keyboard radio groups.
+- Group B (go-live): published notices frozen (`privacy_notices.rendered`, migration 0009) with a "publish an updated notice?"
+  prompt; new starting notice text (version `starting-2026-12`; the November text kept word for word); full "Correct details"
+  (every intake field, logged as a correction request); typed intake kept per tab with Restore / Discard; the app's own
+  confirmation dialog everywhere (`askConfirm`); contrast and accessible names (axe 22 pages: 0 serious / critical).
+- Group C: manager filters and report drill-down, Lists bulk confirm / save and a setup checklist, interviewer "saved" note,
+  live screens that never show the browser's error page, offers / joining rules, privacy "Withdrawal of consent" kind and
+  readable access ZIP, audit viewer in words, change-password limit, lockout no longer reveals staff emails, and the rest of
+  the minor / cosmetic findings.
+- `scripts/stall-guard.mjs` (a `next build` hung 11 h once): 10 min without output → stop this project's processes only,
+  clear the build folder, retry once; a second stall exits 3.
+
+### Verification (Phase 6, dev PC, 2026-12-03)
+
+- `npm run typecheck`, `npm run lint`: clean. `vitest`: 246 passed (19 files, incl. qa-fixes-a/b/c tests).
+- Playwright (production build on 3197, real Chrome): 60 passed, 3 skipped (need E2E_LAN_URL / a Caddy run / a 2FA-required
+  server). New `e2e/qa-fixes.spec.ts`: QA-005, 002, 001 + 003, 007, 039, 009, 037, 032 + 040.
+- `npm run smoke`: 168/168. `npm run dev:check`: 24 pages. `npm run db:check`: 10 migrations, pg_trgm.
+- axe-core WCAG 2.1 AA, 22 pages, 6 roles: 0 serious / critical (before: contrast on 4 screens, account-menu name everywhere).
+- Headed re-tests of the reviewer's steps in the demo tenant (screenshots in the gitignored `qa/screenshots/fixes/`), and the
+  changed screens at 1366×768, 1920×1080 and 1024×768: no horizontal overflow.
+
+### Issues found while fixing (logged before fixing; re-tested)
+
+- Esc-back on the intake never asked (the dialog closed on the same key press; the old test passed only because Playwright
+  dismisses `confirm()`): fixed. Privacy request kinds showed raw codes (labels exported from a client module): fixed.
+- Headless Chrome 158 drops its fake webcams for the rest of the process (logging probe, 21 passes): test environment, the e2e
+  photo step falls back to the upload. A retry first added to the camera code was reverted (not the app's cause).
+- Test-only: drive spec read another tenant's notice version; cleanup order for new rows; locators made unambiguous.
+
+### Known issues / left open after Phase 6
+
+- Needs a person: the new notice wording (QA-006) and every Hindi text (notice, token line) need legal and native-speaker
+  review before real use.
+- QA-028 (deferred): drive board / Joining soon 1.6–1.85 s with 10,000 candidates; profile on a 10,000-candidate tenant first.
+- QA-019 (deferred): extra intake fields (employer, designation, alternate mobile, locality) need a product and legal decision.
+- QA-041 (partly): settings changes are audited with keys only (no old → new values); wrong two-factor codes are not audited.
+- QA-053 (partly): `/api/health` still shows version and storage driver without sign-in (install / update scripts read them).
+- QA-048: message fixed; the underlying plugin limit was read in its source, not re-run (it burns recovery codes).
+
 ## Phase 4 — next
 
 Manual entry by HR stays available at every step (CLAUDE.md hard rule 13; `e2e/manual-intake.spec.ts` must keep passing).
