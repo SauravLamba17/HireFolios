@@ -235,5 +235,19 @@ test("A passes the final round → Selected; HR marks C no-show; manager overrid
   expect(a).toEqual({ outcome: "selected", stage: "Offer" });
   const audit = await sql`select action from audit_log where tenant_id = ${tenantId}`;
   for (const act of ["panel.open", "queue.assign", "interview.decision", "application.outcome", "application.override", "drive.close"]) expect(audit.map((x) => x.action)).toContain(act);
+
+  // QA-102: an offer also writes a "completed" event, but it is not an interview: "Interviews finished" stays at 3
+  const [sel] = await sql`select candidate_id from applications where token = ${tokens[names[0]]} and tenant_id = ${tenantId}`;
+  await m.goto(`/dashboard/candidates/${sel.candidate_id}`);
+  const offer = m.getByRole("region", { name: "Offer and joining" });
+  await offer.getByLabel("Offer status").selectOption("offered");
+  await offer.getByLabel("Offered CTC (LPA)").fill("3.2");
+  await offer.getByRole("button", { name: "Save offer" }).click();
+  await expect(offer.getByText("Offer saved.")).toBeVisible();
+  const [{ n: offerEvents }] = await sql`select count(*)::int as n from queue_events e join applications a on a.id = e.application_id
+    where a.token = ${tokens[names[0]]} and a.tenant_id = ${tenantId} and e.event = 'completed' and e.interviewer_id is null`;
+  expect(offerEvents).toBeGreaterThanOrEqual(1);
+  await p.reload();
+  expect(await summary("finished")).toBe("3");
   void VIEWPORTS;
 });

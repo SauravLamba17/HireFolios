@@ -155,14 +155,16 @@ export async function boardState(tenantId: string) {
       join candidates c on c.id = a.candidate_id
       join jobs j on j.id = a.job_id
       where a.tenant_id = ${tenantId} and a.drive_id = ${drive.id}`),
-    // Finished interviews today: each "completed" paired with the "called" before it.
+    // Finished interviews today: each "completed" written by an interviewer's decision, paired with the "called" before it.
+    // Offers, joining and overrides also write "completed", without an interviewer: not interviews (QA-102, as in Reports).
     db.execute<{ n: number; avg: number | null }>(sql`
       select count(*)::int as n, avg(extract(epoch from (c.created_at - k.called_at)) / 60)::float as avg
       from queue_events c
       join applications a on a.id = c.application_id
       cross join lateral (select max(e.created_at) as called_at from queue_events e
                           where e.application_id = c.application_id and e.event = 'called' and e.created_at <= c.created_at) k
-      where c.tenant_id = ${tenantId} and a.drive_id = ${drive.id} and c.event = 'completed' and k.called_at is not null`),
+      where c.tenant_id = ${tenantId} and a.drive_id = ${drive.id} and c.event = 'completed' and c.interviewer_id is not null
+        and k.called_at is not null`),
     tenantRetention(db, tenantId),
   ]);
   const apps = [...appRows].map((a) => ({
