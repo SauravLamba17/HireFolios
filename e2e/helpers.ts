@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { assertTestAccount } from "./tenant";
 
 // The server allows SIGN_IN_LIMIT ("20/60": attempts / seconds) per address; the count only resets once a whole window
 // passes after the last allowed attempt. Pace to it instead of turning the limit off (same .env as the server).
@@ -18,8 +19,9 @@ export async function paceSignIn() {
 }
 
 /** Press "Sign in" on the filled form. Another process (e.g. `npm run smoke`) may have used this address's sign-in budget a
- *  moment ago: on 429, wait for the window to pass and press again (once). */
+ *  moment ago: on 429, wait for the window to pass and press again (once). Refuses accounts of non-test tenants (tenant.ts). */
 export async function submitSignIn(page: Page) {
+  await assertTestAccount(await page.getByLabel("Email").inputValue());
   for (let tries = 0; ; tries++) {
     const res = page.waitForResponse((r) => r.url().includes("/api/auth/sign-in/email"));
     await page.getByRole("button", { name: "Sign in" }).click();

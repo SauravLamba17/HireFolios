@@ -35,6 +35,9 @@ async function pace() {
 }
 // Another process (e2e, QA) may have used this IP's sign-in budget just before: wait it out once.
 async function signInCall(who: unknown, anon = false) {
+  const email = String((who as { email?: unknown }).email ?? "").toLowerCase();
+  const [t] = await db.select({ slug: s.tenants.slug }).from(s.users).innerJoin(s.tenants, eq(s.tenants.id, s.users.tenantId)).where(eq(s.users.email, email));
+  if (t && !TEST_SLUG.test(t.slug)) throw new Error(`Refusing to sign in to tenant "${t.slug}": not a test tenant`);
   await pace();
   const init = { method: "POST", anon, headers: { "content-type": "application/json" }, body: JSON.stringify(who) };
   let res = await call("/api/auth/sign-in/email", init);
@@ -98,8 +101,11 @@ const stored = async (prefix: string) => {
 const filesOnDisk = async (tenantId: string) => (await stored(`${tenantId}/`)).length;
 const fileExists = async (key: string) => (await storage().get(key)) !== null;
 
+// Only throwaway tenants (slug smoke-…): the smoke test never signs in to, changes or deletes a real company's tenant.
+const TEST_SLUG = /^(e2e|smoke|demo)-/;
 async function makeTenant(slug: string) {
   const [t] = await db.insert(s.tenants).values({ name: `Smoke ${slug}`, slug: `smoke-${slug}-${RUN}`, tokenPrefix: "A" }).returning();
+  if (!TEST_SLUG.test(t.slug)) throw new Error(`Refusing to use tenant "${t.slug}": not a test tenant`);
   await db.insert(s.stages).values([
     { tenantId: t.id, name: "Registered", position: 1 },
     { tenantId: t.id, name: "HR screen", position: 2, isInterview: true, criteria: [{ label: "Communication", required: true }] },
@@ -124,6 +130,8 @@ async function makeTenant(slug: string) {
 
 async function cleanup(tenantIds: string[]) {
   if (tenantIds.length === 0) return;
+  const real = (await db.select({ slug: s.tenants.slug }).from(s.tenants).where(inArray(s.tenants.id, tenantIds))).filter((t) => !TEST_SLUG.test(t.slug));
+  if (real.length) throw new Error(`Refusing to delete tenant "${real[0].slug}": not a test tenant`);
   const t = inArray(s.candidateFiles.tenantId, tenantIds);
   await db.delete(s.candidateFiles).where(t);
   await db.delete(s.scorecards).where(inArray(s.scorecards.tenantId, tenantIds));

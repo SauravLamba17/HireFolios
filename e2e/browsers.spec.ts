@@ -1,9 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
+import { createTestTenant, type TestUser } from "./tenant";
 
 // Supported browsers (Chrome, Edge) at the office screen sizes: key pages load, nothing scrolls sideways, and the
 // "please use Chrome or Edge" notice stays hidden. Run with PW_CHANNEL=chrome and PW_CHANNEL=msedge.
-const admin = { email: process.env.SEED_ADMIN_EMAIL!, password: process.env.SEED_ADMIN_PASSWORD! };
+let admin: TestUser;
+let remove = async () => {};
+test.beforeAll(async () => {
+  const t = await createTestTenant("browsers", { admin: { name: "E2E Browsers Admin", role: "admin" } });
+  admin = t.users.admin;
+  remove = t.remove;
+});
+test.afterAll(() => remove());
 const PAGES = ["/dashboard", "/intake", "/dashboard/drive", "/dashboard/reports", "/dashboard/settings", "/dashboard/settings/lists", "/dashboard/settings/notice", "/dashboard/settings/company", "/tv",
   // Phase 3.6 rediscovery
   "/dashboard/pool", "/dashboard/bulk?needed=5&budget=4", "/dashboard/pushes", "/dashboard/suggestions", "/dashboard/callbacks", "/dashboard/joining", "/dashboard/settings/rediscovery"];

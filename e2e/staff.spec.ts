@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
-import postgres from "postgres";
 import { shoot, signIn } from "./helpers";
+import { createTestTenant, type TestUser } from "./tenant";
 
-// Test users use this domain and are deleted afterwards.
+// Runs in a throwaway tenant; its users are deleted with it.
 const TEST_DOMAIN = "e2e.example.test";
-const admin = { email: process.env.SEED_ADMIN_EMAIL!, password: process.env.SEED_ADMIN_PASSWORD! };
+let admin: TestUser;
+let remove = async () => {};
 const hr = {
   name: "E2E HR user",
   email: `hr-${Date.now()}@${TEST_DOMAIN}`,
@@ -12,11 +13,12 @@ const hr = {
 };
 test.describe.configure({ mode: "serial" });
 
-test.afterAll(async () => {
-  const sql = postgres(process.env.DATABASE_URL!);
-  await sql`delete from users where email like ${"%@" + TEST_DOMAIN}`;
-  await sql.end();
+test.beforeAll(async () => {
+  const t = await createTestTenant("staff", { admin: { name: "E2E Staff Admin", role: "admin" } });
+  admin = t.users.admin;
+  remove = t.remove;
 });
+test.afterAll(() => remove()); // the HR user added below belongs to the test tenant and goes with it
 
 test("signed-out visitors are sent to /login", async ({ page }) => {
   for (const url of ["/", "/dashboard", "/dashboard/users", "/dashboard/settings", "/intake", "/account/password", "/dashboard/candidates/7d1c0f5e-3a55-4a51-9a49-5b8a0d1e2f30"]) {

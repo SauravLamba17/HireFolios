@@ -1,25 +1,25 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
 import { signIn } from "./helpers";
-import { removeFiles } from "./storage";
+import { createTestTenant, type TestUser } from "./tenant";
 
 // PERMANENT RULE (CLAUDE.md): HR can always register a candidate by typing every field by hand.
 // No CV, no webcam, no auto-fill, nothing from the internet: the photo comes from the upload fallback.
-const admin = { email: process.env.SEED_ADMIN_EMAIL!, password: process.env.SEED_ADMIN_PASSWORD! };
+let admin: TestUser;
+let remove = async () => {};
 const run = Date.now().toString(36);
 const mobile = `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
 const name = `E2E Manual ${run}`;
 const sql = postgres(process.env.DATABASE_URL!);
 
+test.beforeAll(async () => {
+  const t = await createTestTenant("manual", { admin: { name: "E2E Manual Admin", role: "admin" } });
+  admin = t.users.admin;
+  remove = t.remove; // its candidates, files and every other row go with it
+});
 test.afterAll(async () => {
-  for (const c of await sql<{ id: string; tenant_id: string }[]>`select id, tenant_id from candidates where mobile = ${mobile}`) {
-    await sql`delete from candidate_files where candidate_id = ${c.id}`;
-    await sql`delete from consents where candidate_id = ${c.id}`;
-    await sql`delete from applications where candidate_id = ${c.id}`;
-    await sql`delete from candidates where id = ${c.id}`;
-    await removeFiles(`${c.tenant_id}/${c.id}/`); // the server's storage (folder or S3)
-  }
   await sql.end();
+  await remove();
 });
 
 test("manual-only intake: every field typed, no CV, no webcam, photo uploaded", async ({ browser, baseURL }) => {

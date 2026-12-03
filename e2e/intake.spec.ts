@@ -2,12 +2,13 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { strToU8, zipSync } from "fflate";
 import postgres from "postgres";
 import { confirmDialog, shoot, signIn } from "./helpers";
-import { removeFiles } from "./storage";
+import { createTestTenant, type TestUser } from "./tenant";
 
 // Runs against the seeded tenant with two fake webcams (see playwright.config.ts).
 // Everything it creates (staff, candidates, files, a job) is deleted afterwards.
 const TEST_DOMAIN = "e2e.example.test";
-const admin = { email: process.env.SEED_ADMIN_EMAIL!, password: process.env.SEED_ADMIN_PASSWORD! };
+let admin: TestUser;
+let remove = async () => {};
 const run = Date.now().toString(36);
 const hr = { name: "E2E Intake HR", email: `intake-hr-${run}@${TEST_DOMAIN}`, password: `Temp-${crypto.randomUUID().slice(0, 10)}` };
 const hrFinal = `Own-${crypto.randomUUID().slice(0, 12)}`;
@@ -25,6 +26,9 @@ let hrPage: Page;
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ browser }) => {
+  const t = await createTestTenant("intake", { admin: { name: "E2E Intake Admin", role: "admin" } });
+  admin = t.users.admin;
+  remove = t.remove;
   adminPage = await (await browser.newContext()).newPage();
   hrPage = await (await browser.newContext({ viewport: DESK, locale: "en-IN" })).newPage(); // dates typed dd-mm-yyyy
 });
@@ -39,17 +43,8 @@ test.afterEach(async ({}, info) => {
 });
 
 test.afterAll(async () => {
-  const ids = (await sql<{ id: string; tenant_id: string }[]>`select id, tenant_id from candidates where mobile in (${mobile}, ${lanMobile})`);
-  for (const c of ids) {
-    await sql`delete from candidate_files where candidate_id = ${c.id}`;
-    await sql`delete from consents where candidate_id = ${c.id}`;
-    await sql`delete from applications where candidate_id = ${c.id}`;
-    await sql`delete from candidates where id = ${c.id}`;
-    await removeFiles(`${c.tenant_id}/${c.id}/`); // the server's storage (folder or S3)
-  }
-  await sql`delete from jobs where title = ${jobTitle}`;
-  await sql`delete from users where email = ${hr.email}`;
   await sql.end();
+  await remove(); // candidates, files, the job and the HR user of this test tenant
 });
 
 async function changePassword(page: Page, current: string, next: string) {
@@ -388,7 +383,8 @@ test("admin: candidate list, profile and settings", async () => {
   await expect(page.getByText("Page 1", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open uploaded CV (PDF)" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open uploaded CV (Word, downloads)" })).toBeVisible();
-  await expect(page.getByText("draft-")).toBeVisible();
+  const [consent] = await sql`select k.notice_version from consents k join candidates c on c.id = k.candidate_id where c.mobile = ${mobile}`;
+  await expect(page.getByText(consent.notice_version).first()).toBeVisible(); // the notice version the candidate agreed to
   await expect(page.getByText("3.1 LPA")).toBeVisible();
   await shoot(page, "profile");
 

@@ -1,20 +1,20 @@
 import path from "node:path";
-import { removeFiles } from "./storage";
 import { expect, test, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
 import postgres from "postgres";
 import { signIn, confirmDialog } from "./helpers";
+import { createTestTenant, removeTestTenant, type TestUser } from "./tenant";
 
 // Phase 3.5: lists, privacy notice and company profile live in the database and are edited in Settings, the way
 // the company's admin would. Everything this test changes is put back afterwards (and its candidates removed).
-const admin = { email: process.env.SEED_ADMIN_EMAIL!, password: process.env.SEED_ADMIN_PASSWORD! };
+let admin: TestUser;
+let remove = async () => {};
 const run = Date.now().toString(36);
 const sql = postgres(process.env.DATABASE_URL!);
 const DESK = { width: 1366, height: 768 };
 const mobiles = [1, 2, 3].map((i) => `6${String(Date.now()).slice(-7)}${i}${i}`.slice(0, 10));
 let page: Page;
 let tenantId: string;
-let before: { company: Record<string, unknown>; activeNoticeId: string };
 const otherTenant = { id: "", slug: `e2e-leak-${run}` };
 const SHOTS = process.env.SHOTS_DIR;
 
@@ -30,47 +30,18 @@ async function shots(name: string) {
   await page.setViewportSize(DESK);
 }
 
+// A throwaway tenant: lists, notice and company profile start from the defaults of a new company and go with it.
 test.beforeAll(async ({ browser }) => {
+  const t = await createTestTenant("settings", { admin: { name: "E2E Settings Admin", role: "admin" } });
+  ({ tenantId, remove } = t);
+  admin = t.users.admin;
   page = await (await browser.newContext({ viewport: DESK })).newPage();
-  [{ tenantId }] = await sql`select tenant_id as "tenantId" from users where email = ${admin.email}`;
-  const [c] = await sql`select name, short_name, token_prefix, office_address, logo_key, logo_type, profile_sample from tenants where id = ${tenantId}`;
-  const [n] = await sql`select id from privacy_notices where tenant_id = ${tenantId} and status = 'active'`;
-  before = { company: c, activeNoticeId: n?.id };
 });
 
 test.afterAll(async () => {
-  // candidates of this test
-  const cands = await sql<{ id: string }[]>`select id from candidates where tenant_id = ${tenantId} and mobile in ${sql(mobiles)}`;
-  const up = process.env.UPLOAD_DIR;
-  for (const c of cands) {
-    await sql`delete from candidate_files where candidate_id = ${c.id}`;
-    await sql`delete from consents where candidate_id = ${c.id}`;
-    await sql`delete from applications where candidate_id = ${c.id}`;
-    await sql`delete from candidates where id = ${c.id}`;
-    await removeFiles(`${tenantId}/${c.id}/`);
-  }
-  // lists: names back, items back in use, added items removed
-  await sql`update option_items set label = 'CPC' where tenant_id = ${tenantId} and list = 'certification' and label = ${`CPC (AAPC) ${run}`}`;
-  await sql`update option_items set active = true where tenant_id = ${tenantId} and list = 'source' and label = 'Newspaper'`;
-  await sql`update option_items set active = true where tenant_id = ${tenantId} and list = 'certification' and label = 'COC'`;
-  await sql`delete from option_items where tenant_id = ${tenantId} and label like ${`%${run}%`}`;
-  // notice: the version published here goes, the earlier one is in use again
-  if (before.activeNoticeId) {
-    await sql`delete from privacy_notices where tenant_id = ${tenantId} and id <> ${before.activeNoticeId} and (status = 'draft' or published_at > now() - interval '1 hour')`;
-    await sql`update privacy_notices set status = 'active' where id = ${before.activeNoticeId}`;
-  }
-  // company profile and logo
-  const [now] = await sql`select logo_key from tenants where id = ${tenantId}`;
-  if (now?.logo_key && now.logo_key !== before.company.logo_key) await removeFiles(now.logo_key);
-  void up;
-  const c = before.company as { name: string; short_name: string | null; token_prefix: string; office_address: string | null; logo_key: string | null; logo_type: string | null; profile_sample: boolean };
-  await sql`update tenants set name = ${c.name}, short_name = ${c.short_name}, token_prefix = ${c.token_prefix}, office_address = ${c.office_address}, logo_key = ${c.logo_key}, logo_type = ${c.logo_type}, profile_sample = ${c.profile_sample} where id = ${tenantId}`;
-  if (otherTenant.id) {
-    await sql`delete from option_items where tenant_id = ${otherTenant.id}`;
-    await sql`delete from tenants where id = ${otherTenant.id}`;
-  }
-  await sql`delete from audit_log where tenant_id = ${tenantId} and created_at > now() - interval '1 hour' and action like any (array['option_item.%', 'notice.%', 'company.%'])`;
+  await removeTestTenant(otherTenant.id);
   await sql.end();
+  await remove();
 });
 
 /** Registers a candidate through the intake API (as the wizard does). */
@@ -99,6 +70,7 @@ async function register(mobile: string, details: Record<string, unknown>) {
 
 test("Lists: rename a certification, add an EHR, retire a source → intake and search filters follow", async () => {
   await signIn(page, admin);
+  await page.goto("/intake"); // a new company's privacy notice is created when intake first opens
   // an older candidate who has COC and came via Newspaper
   const old = await register(mobiles[0], { certifications: ["COC"], source: "Newspaper" });
   expect(old.status).toBe(201);
@@ -179,6 +151,7 @@ test("Lists: rename a certification, add an EHR, retire a source → intake and 
 
 test("Privacy notice: fix the Hindi text and publish; old consents keep their version", async () => {
   const [oldConsent] = await sql`select k.notice_version from consents k join candidates c on c.id = k.candidate_id where c.mobile = ${mobiles[0]}`;
+  const [{ id: activeNoticeId }] = await sql`select id from privacy_notices where tenant_id = ${tenantId} and status = 'active'`;
   await page.goto("/dashboard/settings/notice");
   await page.getByRole("button", { name: "Start a new version" }).click();
   await expect(page.getByRole("heading", { name: "Draft (not shown to candidates yet)" })).toBeVisible();
@@ -193,14 +166,14 @@ test("Privacy notice: fix the Hindi text and publish; old consents keep their ve
   await page.getByRole("button", { name: "Publish as new version" }).click();
   await confirmDialog(page);
   // the draft is gone once published, so the page shows the new version in use
-  await expect.poll(async () => (await sql`select status from privacy_notices where id = ${before.activeNoticeId}`)[0]?.status, { timeout: 10_000 }).toBe("retired");
+  await expect.poll(async () => (await sql`select status from privacy_notices where id = ${activeNoticeId}`)[0]?.status, { timeout: 10_000 }).toBe("retired");
   await expect(page.getByRole("button", { name: "Start a new version" })).toBeVisible();
   await expect(page.getByTestId("notice-in-use")).toContainText(/In use at intake: v\d+-/);
   const [active] = await sql`select version, contact_name, texts from privacy_notices where tenant_id = ${tenantId} and status = 'active'`;
   expect(active.version).toMatch(/^v\d+-\d{4}-\d{2}-\d{2}$/);
   expect(active.contact_name).toBe("Ritu Sharma");
   expect(JSON.stringify(active.texts)).toContain(`संशोधित ${run}`);
-  const retired = await sql`select status from privacy_notices where id = ${before.activeNoticeId}`;
+  const retired = await sql`select status from privacy_notices where id = ${activeNoticeId}`;
   expect(retired[0].status).toBe("retired");
   // the earlier consent still carries the version it was given
   const [stillOld] = await sql`select k.notice_version from consents k join candidates c on c.id = k.candidate_id where c.mobile = ${mobiles[0]}`;
