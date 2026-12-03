@@ -205,7 +205,8 @@ export function DetailsForm({
   value: DetailsState;
   onChange: (patch: Partial<DetailsState>) => void;
   errors: Record<string, string>;
-  jobs: Job[];
+  /** null: no position section (correcting a saved candidate, QA-039) */
+  jobs: Job[] | null;
   lists: OptionLists;
 }) {
   const EDUCATION = activeLabels(lists, "education");
@@ -223,11 +224,12 @@ export function DetailsForm({
     "aria-invalid": errors[k] ? true : undefined,
     "aria-describedby": errors[k] ? `${k}-error` : undefined,
   });
-  const job = jobs.find((j) => j.id === d.jobId);
+  const job = jobs?.find((j) => j.id === d.jobId);
   const showSpecialties = (job && isCodingJob(job.title)) || d.certifications.length > 0 || d.codingSpecialties.length > 0;
 
   return (
     <div className="space-y-8">
+      {jobs && (
       <section aria-labelledby="pos-h" className="space-y-3">
         <h2 id="pos-h" className="text-lg font-semibold">Position</h2>
         {jobs.length === 0 ? (
@@ -245,6 +247,7 @@ export function DetailsForm({
         )}
         {errors.jobId && <p className="text-sm font-medium text-red-700">{errors.jobId}</p>}
       </section>
+      )}
 
       {/* Two columns on wide screens: the candidate on the left, RCM + HR notes on the right. */}
       <div className="grid gap-8 xl:grid-cols-2">

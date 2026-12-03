@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { askConfirm } from "@/components/confirm-dialog";
 import { send } from "@/lib/send";
 
 type Props = {
@@ -10,10 +12,12 @@ type Props = {
   dataRetentionDays: number;
   preview: { photos: number; candidates: number };
   lastRun: string | null;
+  /** The privacy notice in use states other periods than these (QA-007). */
+  noticeOutdated: boolean;
 };
 
 /** Settings → how long data is kept, with a preview of what the automatic deletion will remove soon. */
-export function RetentionSettings({ cooldownDays, photoRetentionDays, dataRetentionDays, preview, lastRun }: Props) {
+export function RetentionSettings({ cooldownDays, photoRetentionDays, dataRetentionDays, preview, lastRun, noticeOutdated }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -22,7 +26,7 @@ export function RetentionSettings({ cooldownDays, photoRetentionDays, dataRetent
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const recalc = f.get("recalc") === "on";
-    if (recalc && !confirm("Re-calculate the deletion dates of everyone already decided? Shorter periods can make some records due for deletion at the next run.")) return;
+    if (recalc && !(await askConfirm({ title: "Re-calculate deletion dates?", message: "The deletion dates of everyone already decided are re-calculated. Shorter periods can make some records due for deletion at the next run.", confirmLabel: "Re-calculate", danger: true }))) return;
     setBusy(true);
     setMsg(null);
     const err = await send("/api/settings/tenant", "PATCH", {
@@ -72,6 +76,12 @@ export function RetentionSettings({ cooldownDays, photoRetentionDays, dataRetent
         </div>
       </form>
       {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "alert-success" : "alert-error"}>{msg.text}</p>}
+      {noticeOutdated && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <strong>Publish an updated privacy notice?</strong> The notice candidates agree to was published with other figures than the
+          settings now in force. <Link href="/dashboard/settings/notice" className="font-medium underline">Open Privacy notice</Link>
+        </p>
+      )}
       <p className="rounded-lg bg-slate-50 p-3 text-sm" data-testid="purge-preview">
         Automatic deletion in the next 7 days: <strong>{preview.photos}</strong> {preview.photos === 1 ? "photo" : "photos"} and{" "}
         <strong>{preview.candidates}</strong> {preview.candidates === 1 ? "candidate" : "candidates"}.{" "}

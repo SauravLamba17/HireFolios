@@ -12,7 +12,7 @@ import { getSettings } from "@/lib/rediscovery/settings-db";
 import { StatusBadge, Tag } from "@/components/status-badge";
 import { formatDateIST, formatDateTimeIST, formatDayIST, todayIST } from "@/lib/ist";
 import { formatLpa, rupeesToLpa } from "@/lib/money";
-import { noticeLabelFrom } from "@/lib/lists";
+import { noticeLabelFrom, withValues } from "@/lib/lists";
 import { getOptionLists } from "@/lib/lists-db";
 import { NOTICE_LANGUAGES } from "@/lib/notice";
 import { canViewCandidate } from "@/lib/access";
@@ -190,7 +190,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
             <Image src={`/api/files/${photo.id}`} unoptimized width={150} height={200} alt={`Photo of ${c.fullName}`} className="h-[200px] w-[150px] rounded-lg object-cover" />
           </a>
         ) : (
-          <div className="grid h-[200px] w-[150px] place-items-center rounded-lg bg-slate-100 text-slate-500">No photo</div>
+          <div className="grid h-[200px] w-[150px] place-items-center rounded-lg bg-slate-100 text-slate-600">No photo</div>
         )}
         <div className="min-w-0 flex-1 space-y-2">
           <h1 id="name-h" className="text-2xl font-semibold">{c.fullName}</h1>
@@ -315,7 +315,45 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
       </section>
 
       {can(staff.role, "privacy") && (
-        <CorrectDetails candidateId={c.id} value={{ fullName: c.fullName, mobile: c.mobile, email: c.email, city: c.city, dateOfBirth: c.dateOfBirth }} />
+        <CorrectDetails
+          candidateId={c.id}
+          lists={withValues(lists, {
+            education: [c.qualification],
+            language: c.languages,
+            certification: c.certifications,
+            coding_specialty: c.codingSpecialties,
+            ehr_software: c.ehrSoftware,
+            source: visits.map((v) => v.source),
+            notice_period: [c.noticeDays],
+          })}
+          start={{
+            fullName: c.fullName,
+            mobile: c.mobile,
+            dateOfBirth: c.dateOfBirth,
+            email: c.email,
+            city: c.city,
+            education: c.qualification,
+            experienceMonths: c.experienceMonths,
+            currentCtcLpa: c.currentCtc === null ? null : rupeesToLpa(c.currentCtc),
+            expectedCtcLpa: expectedLpa,
+            noticeDays: c.noticeDays,
+            languages: c.languages,
+            skills: c.skills,
+            certifications: c.certifications,
+            codingSpecialties: c.codingSpecialties,
+            ehrSoftware: c.ehrSoftware,
+            nightShiftOk: c.nightShiftOk,
+            voiceProcess: c.voiceProcess,
+            typingWpm: c.typingWpm,
+            lastJobId: null,
+            source: primary?.source ?? null,
+            hrNotes: primary?.hrNotes ?? null,
+            other: offersElsewhere[0]
+              ? { company: offersElsewhere[0].company, ctcLpa: offersElsewhere[0].offeredCtc === null ? null : rupeesToLpa(offersElsewhere[0].offeredCtc), joining: offersElsewhere[0].joiningDate }
+              : null,
+            visitLabel: primary ? (tokenOf.get(primary.id) ?? null) : null,
+          }}
+        />
       )}
 
       <section className="card space-y-4" aria-labelledby="rcm-h">

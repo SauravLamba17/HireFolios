@@ -108,7 +108,7 @@ export default async function InterviewPage() {
               {photo ? (
                 <Image src={`/api/files/${photo.id}`} unoptimized width={120} height={160} alt={`Photo of ${app.c.fullName}`} className="h-40 w-30 rounded-lg object-cover" />
               ) : (
-                <div className="grid h-40 w-30 place-items-center rounded-lg bg-slate-100 text-sm text-slate-500">No photo</div>
+                <div className="grid h-40 w-30 place-items-center rounded-lg bg-slate-100 text-sm text-slate-600">No photo</div>
               )}
               <div className="min-w-0 space-y-1">
                 <p className="text-sm text-slate-600">

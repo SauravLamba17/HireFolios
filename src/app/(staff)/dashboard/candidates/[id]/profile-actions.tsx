@@ -1,8 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { askConfirm } from "@/components/confirm-dialog";
 import { CostFields, DeclineCategory, RejectReasonFields } from "@/components/reject-fields";
+import { DetailsForm, detailsFromPrefill, toDetailsInput, type DetailsState } from "@/app/(staff)/intake/details-form";
+import { makeCorrection, type Prefill } from "@/lib/intake";
+import type { OptionLists } from "@/lib/lists";
 import { OFFER_STATUS_LABELS, OUTCOME_LABELS } from "@/lib/options";
 import type { CategoryOption, ReasonOption } from "@/lib/rediscovery/categories";
 import { send } from "@/lib/send";
@@ -40,49 +44,81 @@ export function ResumeButton({ applicationId }: { applicationId: string }) {
   );
 }
 
-/** Correction request: fix the candidate's core details (same rules as intake). */
-export function CorrectDetails({ candidateId, value }: { candidateId: string; value: { fullName: string; mobile: string; email: string | null; city: string | null; dateOfBirth: string | null } }) {
+/** What the correction form starts from: the saved record, the visit that describes the person now, their other offer. */
+export type CorrectionStart = Prefill & {
+  mobile: string;
+  source: string | null;
+  hrNotes: string | null;
+  other: { company: string | null; ctcLpa: number | null; joining: string | null } | null;
+  visitLabel: string | null; // "token A-012, 02 Dec 2026": whose source / notes are corrected
+};
+
+/** Correction (QA-039): every detail typed at intake, same form and rules as intake. Lists include the record's own
+ *  values (retired items stay valid). Logged as a correction request; audit and log name the fields only. */
+export function CorrectDetails({ candidateId, lists, start }: { candidateId: string; lists: OptionLists; start: CorrectionStart }) {
   const router = useRouter();
+  const schema = useMemo(() => makeCorrection(lists), [lists]);
+  const [d, setD] = useState<DetailsState>(() => ({
+    ...detailsFromPrefill(start, [], lists),
+    source: start.source ?? "",
+    hrNotes: start.hrNotes ?? "",
+    otherCompany: start.other?.company ?? "",
+    otherCtcLpa: start.other?.ctcLpa === null || start.other?.ctcLpa === undefined ? "" : String(start.other.ctcLpa),
+    otherJoining: start.other?.joining ?? "",
+  }));
+  const [mobile, setMobile] = useState(start.mobile);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
+    const body = { ...toDetailsInput(d), mobile }; // jobId is not part of a correction: the schema drops it
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      const errs: Record<string, string> = {};
+      for (const i of parsed.error.issues) errs[i.path[0] === "otherOffer" ? i.path.join(".") : String(i.path[0])] ??= i.message;
+      setErrors(errs);
+      setMsg({ ok: false, text: "Check the fields marked in red." });
+      requestAnimationFrame(() => {
+        const bad = formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]");
+        (bad?.getAttribute("role") === "radiogroup" ? bad.querySelector<HTMLElement>("[tabindex='0']") : bad)?.focus();
+      });
+      return;
+    }
+    setErrors({});
     setBusy(true);
     setMsg(null);
-    const err = await send(`/api/candidates/${candidateId}`, "PATCH", {
-      fullName: f.get("fullName"),
-      mobile: f.get("mobile"),
-      email: String(f.get("email") ?? ""),
-      city: f.get("city"),
-      dateOfBirth: f.get("dob"),
-    });
-    setMsg({ ok: !err, text: err ?? "Details corrected." });
+    const err = await send(`/api/candidates/${candidateId}`, "PATCH", body);
+    setMsg({ ok: !err, text: err ?? "Saved. The correction is logged under Privacy requests (field names only)." });
     router.refresh();
     setBusy(false);
   }
   return (
     <details className="card">
       <summary className="cursor-pointer font-semibold">Correct details</summary>
-      <form onSubmit={onSubmit} className="mt-4 grid gap-3 md:grid-cols-3">
-        {(
-          [
-            ["fullName", "Full name", value.fullName, "text"],
-            ["mobile", "Mobile", value.mobile, "tel"],
-            ["email", "Email (optional)", value.email ?? "", "email"],
-            ["city", "City", value.city ?? "", "text"],
-            ["dob", "Date of birth", value.dateOfBirth ?? "", "date"],
-          ] as const
-        ).map(([name, label, v, type]) => (
-          <div key={name}>
-            <label htmlFor={`fix-${name}`} className="label">{label}</label>
-            <input id={`fix-${name}`} name={name} type={type} defaultValue={v} required={name !== "email"} className="input" />
-          </div>
-        ))}
-        <div className="md:col-span-3">
-          <button type="submit" disabled={busy} className="btn btn-primary">Save corrections</button>
+      <form ref={formRef} onSubmit={onSubmit} noValidate className="mt-4 space-y-6">
+        <div className="max-w-sm">
+          <label htmlFor="fix-mobile" className="label">Mobile</label>
+          <input
+            id="fix-mobile"
+            type="tel"
+            inputMode="numeric"
+            value={mobile}
+            onChange={(e) => setMobile(e.target.value)}
+            aria-invalid={errors.mobile ? true : undefined}
+            aria-describedby={errors.mobile ? "fix-mobile-error" : undefined}
+            className="input"
+          />
+          {errors.mobile && <p id="fix-mobile-error" className="mt-1 text-sm font-medium text-red-700">{errors.mobile}</p>}
         </div>
-        {msg && <p role={msg.ok ? "status" : "alert"} className={`md:col-span-3 ${msg.ok ? "alert-success" : "alert-error"}`}>{msg.text}</p>}
+        <DetailsForm value={d} onChange={(p) => setD((cur) => ({ ...cur, ...p }))} errors={errors} jobs={null} lists={lists} />
+        {start.visitLabel && <p className="text-sm text-slate-600">Source and notes are those of the visit {start.visitLabel}.</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={busy} className="btn btn-primary">{busy ? "Saving…" : "Save corrections"}</button>
+        </div>
+        {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "alert-success" : "alert-error"}>{msg.text}</p>}
       </form>
     </details>
   );
@@ -127,7 +163,7 @@ export function OfferForm({
   async function onJoined(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = String(new FormData(e.currentTarget).get("joinedOn"));
-    if (!confirm("Mark this candidate as joined? Their data is then kept as an employee record (never auto-deleted).")) return;
+    if (!(await askConfirm({ title: "Mark this candidate as joined?", message: "Their data is then kept as an employee record and never deleted automatically.", confirmLabel: "Mark joined" }))) return;
     await post({ action: "joined", joinedOn: d }, "Marked as joined.");
   }
   return (

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { askConfirm } from "@/components/confirm-dialog";
 import { send } from "@/lib/send";
 
 function usePost() {
@@ -117,10 +118,15 @@ export function RequestActions({ id, kind, status, resolution, hasCandidate }: {
             type="button"
             disabled={busy}
             className="btn btn-danger h-10"
-            onClick={() => {
-              const typed = prompt('This permanently deletes the candidate, all visits, scorecards, consents, photos and CV files. It cannot be undone.\n\nType ERASE to continue.');
-              if (typed?.trim().toUpperCase() !== "ERASE") return;
-              void post({ action: "erase", id }, "Erased. The request is marked completed.");
+            onClick={async () => {
+              const ok = await askConfirm({
+                title: "Erase this candidate?",
+                message: "This permanently deletes the candidate, all visits, scorecards, consents, photos and CV files. It cannot be undone.",
+                confirmLabel: "Erase now",
+                danger: true,
+                typeWord: "ERASE",
+              });
+              if (ok) void post({ action: "erase", id }, "Erased. The request is marked completed.");
             }}
           >
             Erase now

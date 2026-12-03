@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { askConfirm } from "@/components/confirm-dialog";
 import { send } from "@/lib/send";
 
 type Row = { id: string; name: string; email: string; role: string; active: boolean; mustChangePassword: boolean; twoFactorEnabled: boolean; locked: boolean; added: string };
@@ -191,12 +192,11 @@ export function UsersManager({ users, roles, currentUserId }: { users: Row[]; ro
                         value={u.role}
                         disabled={busy}
                         className="input w-40"
-                        onChange={(e) =>
-                          run(
-                            () => send(`/api/users/${u.id}`, "PATCH", { role: e.target.value }),
-                            `${u.name} is now ${label(e.target.value)}.`,
-                          )
-                        }
+                        onChange={async (e) => {
+                          const role = e.target.value;
+                          const ok = await askConfirm({ title: `Make ${u.name} ${label(role)}?`, message: "What they can see and do changes at once.", confirmLabel: `Make ${label(role)}` });
+                          if (ok) run(() => send(`/api/users/${u.id}`, "PATCH", { role }), `${u.name} is now ${label(role)}.`);
+                        }}
                       >
                         {roles.map((r) => (
                           <option key={r.value} value={r.value}>{r.label}</option>
@@ -239,8 +239,8 @@ export function UsersManager({ users, roles, currentUserId }: { users: Row[]; ro
                         type="button"
                         disabled={busy}
                         className="btn btn-secondary mr-2"
-                        onClick={() => {
-                          if (!confirm(`Sign ${u.name} out on every device now?`)) return;
+                        onClick={async () => {
+                          if (!(await askConfirm({ title: `Sign ${u.name} out on every device now?`, confirmLabel: "Sign out everywhere", danger: true }))) return;
                           run(() => send(`/api/users/${u.id}`, "PATCH", { signOut: true }), `${u.name} is signed out everywhere.`);
                         }}
                       >
@@ -257,8 +257,8 @@ export function UsersManager({ users, roles, currentUserId }: { users: Row[]; ro
                         type="button"
                         disabled={busy}
                         className="btn btn-secondary mr-2"
-                        onClick={() => {
-                          if (!confirm(`Reset two-factor sign-in for ${u.name}? Use this when they lost their phone. They are signed out and set it up again.`)) return;
+                        onClick={async () => {
+                          if (!(await askConfirm({ title: `Reset two-factor sign-in for ${u.name}?`, message: "Use this when they lost their phone. They are signed out and set it up again.", confirmLabel: "Reset two-factor", danger: true }))) return;
                           run(() => send(`/api/users/${u.id}`, "PATCH", { resetTwoFactor: true }), `Two-factor reset for ${u.name}.`);
                         }}
                       >
@@ -270,8 +270,8 @@ export function UsersManager({ users, roles, currentUserId }: { users: Row[]; ro
                         type="button"
                         disabled={busy}
                         className={`btn ${u.active ? "btn-danger" : "btn-secondary"}`}
-                        onClick={() => {
-                          if (u.active && !confirm(`Deactivate ${u.name}? They are signed out at once and cannot sign in.`)) return;
+                        onClick={async () => {
+                          if (u.active && !(await askConfirm({ title: `Deactivate ${u.name}?`, message: "They are signed out at once and cannot sign in.", confirmLabel: "Deactivate", danger: true }))) return;
                           run(
                             () => send(`/api/users/${u.id}`, "PATCH", { active: !u.active }),
                             `${u.name} ${u.active ? "is deactivated" : "can sign in again"}.`,

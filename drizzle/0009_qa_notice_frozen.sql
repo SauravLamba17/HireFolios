@@ -1,0 +1,1 @@
+ALTER TABLE "privacy_notices" ADD COLUMN "rendered" jsonb;

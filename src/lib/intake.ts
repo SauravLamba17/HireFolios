@@ -142,6 +142,12 @@ export function makeIntakeDetails(lists: OptionLists) {
   });
 }
 
+/** QA-039: correct any detail of a candidate (profile → Correct details). Same rules as intake; every field optional,
+ *  so only what is sent is corrected. Pass withValues(lists, the record's values) so kept values stay valid. Source and
+ *  HR notes belong to the visit that describes the person now; the position is not corrected here. */
+export const makeCorrection = (lists: OptionLists) => makeIntakeDetails(lists).omit({ jobId: true }).extend({ mobile: Mobile }).partial();
+export type CorrectionData = z.output<ReturnType<typeof makeCorrection>>;
+
 export const Consent = z.object({
   agreed: z.literal(true, "Candidate consent is required"),
   language: z.enum(["en", "hi"]),

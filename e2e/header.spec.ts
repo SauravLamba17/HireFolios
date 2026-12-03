@@ -107,7 +107,7 @@ for (const role of ROLES) {
     // long names: cut with an ellipsis, full text on hover
     const user = page.getByTestId("header-user");
     expect(await user.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-    await expect(page.getByRole("button", { name: /account menu/ })).toHaveAttribute("aria-label", new RegExp(who[role].name));
+    await expect(page.getByRole("button", { name: /account menu/ })).toHaveAccessibleName(new RegExp(`^${who[role].name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`)); // QA-051: named by its visible text
     await expect(page.locator('header a[title^="Simplen Billing e-Services Private Limited"]')).toBeVisible();
     await shoot(page, `header-${role}`, { width: 1366, height: 768 });
   });

@@ -62,3 +62,23 @@ export function defaultOptionLists(): OptionLists {
     LIST_KEYS.map((k) => [k, d[k].map((it, i) => ({ id: `${k}-${i}`, label: it.label, days: it.days, active: true, sample: true, code: it.code ?? null, kind: it.kind ?? null }))]),
   ) as OptionLists;
 }
+
+/** QA-039: the lists plus the values a record already has, as active items, so a correction form shows them and the
+ *  schema accepts them even when they were retired since (only new choices must come from the active items). */
+export function withValues(lists: OptionLists, have: Partial<Record<Exclude<ListKey, "notice_period">, (string | null)[]>> & { notice_period?: (number | null)[] }): OptionLists {
+  const out = { ...lists };
+  for (const [key, vals] of Object.entries(have) as [ListKey, (string | number | null)[]][]) {
+    const extra: ListItem[] = [];
+    for (const v of vals) {
+      if (v === null || v === "") continue;
+      if (key === "notice_period") {
+        if (!lists.notice_period.some((n) => n.active && n.days === v))
+          extra.push({ id: `kept-${v}`, label: noticeLabelFrom(lists, v as number)!, days: v as number, active: true, sample: false, code: null, kind: null });
+      } else if (!activeLabels(lists, key).includes(v as string) && !extra.some((e) => e.label === v)) {
+        extra.push({ id: `kept-${v}`, label: v as string, days: null, active: true, sample: false, code: null, kind: null });
+      }
+    }
+    if (extra.length) out[key] = [...lists[key], ...extra];
+  }
+  return out;
+}

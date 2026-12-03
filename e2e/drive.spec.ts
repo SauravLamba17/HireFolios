@@ -3,7 +3,7 @@ import { removeFiles } from "./storage";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 import postgres from "postgres";
-import { shoot, signIn, VIEWPORTS } from "./helpers";
+import { shoot, signIn, VIEWPORTS, confirmDialog } from "./helpers";
 
 // A full drive day in a throwaway tenant (two interview rounds), deleted afterwards.
 // HR, a manager, two interviewers and the lobby TV use separate browser contexts at the same time,
@@ -88,8 +88,9 @@ test("HR registers 4 walk-ins; they wait for the HR screen", async () => {
   const p = board();
   await p.goto("/login");
   const jpeg = await p.screenshot({ type: "jpeg" });
-  // the version in use (Settings → Privacy notice); the server refuses any other
-  const [{ version: NOTICE_VERSION }] = await sql`select n.version from privacy_notices n join users u on u.tenant_id = n.tenant_id where u.email = ${process.env.SEED_ADMIN_EMAIL!} and n.status = 'active'`;
+  // the version in use in this test tenant (opening intake creates its starting notice); the server refuses any other
+  await p.goto("/intake");
+  const [{ version: NOTICE_VERSION }] = await sql`select version from privacy_notices where tenant_id = ${tenantId} and status = 'active'`;
   for (const [i, name] of names.entries()) {
     const res = await p.request.post("/api/intake", {
       multipart: {
@@ -194,8 +195,8 @@ test("A passes the final round → Selected; HR marks C no-show; manager overrid
   await decide(i1, [["Process knowledge", 4]], "Pass");
   await expect(p.getByTestId("done-selected")).toContainText("1");
 
-  p.once("dialog", (d) => d.accept());
   await p.getByRole("list", { name: "Waiting for HR screen" }).getByRole("listitem").filter({ hasText: names[2] }).getByRole("button", { name: "No-show" }).click();
+  await confirmDialog(p);
   await expect(p.getByTestId("done-no_show")).toContainText("1");
 
   const [d] = await sql`select c.id from candidates c where c.full_name = ${names[3]} and c.tenant_id = ${tenantId}`;
@@ -209,8 +210,8 @@ test("A passes the final round → Selected; HR marks C no-show; manager overrid
   await shoot(m, "profile-timeline");
   await expect(p.getByTestId("done-on_hold")).toContainText("1");
 
-  p.once("dialog", (dl) => dl.accept());
   await p.getByRole("button", { name: "End of day" }).click();
+  await confirmDialog(p);
   await expect(p.getByRole("heading", { name: /Day closed at/ })).toBeVisible();
   const summary = async (k: string) => (await p.getByTestId(`summary-${k}`).innerText()).trim();
   expect(await summary("registered")).toBe("4");

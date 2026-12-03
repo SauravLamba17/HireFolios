@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useState, type FormEvent } from "react";
+import { askConfirm } from "@/components/confirm-dialog";
 import { authClient } from "@/lib/auth-client";
 
 type Step = { kind: "idle" } | { kind: "scan"; uri: string; qr: string; codes: string[] } | { kind: "codes"; codes: string[] };
@@ -65,7 +66,7 @@ export function SecurityPanel({ enabled, required, next }: { enabled: boolean; r
   }
 
   async function everywhere() {
-    if (!window.confirm("Sign out on every computer and phone, including this one?")) return;
+    if (!(await askConfirm({ title: "Sign out everywhere?", message: "You are signed out on every computer and phone, including this one.", confirmLabel: "Sign out everywhere", danger: true }))) return;
     setBusy(true);
     await authClient.revokeSessions().catch(() => {});
     window.location.assign("/login");

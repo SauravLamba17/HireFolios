@@ -5,7 +5,7 @@ import { hashPassword } from "better-auth/crypto";
 import ExcelJS from "exceljs";
 import { strFromU8, unzipSync } from "fflate";
 import postgres from "postgres";
-import { shoot, signIn } from "./helpers";
+import { shoot, signIn, confirmDialog } from "./helpers";
 import { fileExists, putFile, removeFiles } from "./storage";
 
 // Offer → joined, Excel/CSV exports, reports, retention, rights requests, audit log and the TV session,
@@ -105,8 +105,8 @@ test("offer → mark joined on the profile", async () => {
   await box.getByLabel("Joining date").fill(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()));
   await box.getByRole("button", { name: "Save offer" }).click();
   await expect(box.getByText("Offer saved.")).toBeVisible();
-  p.once("dialog", (d) => d.accept());
   await box.getByRole("button", { name: "Mark joined" }).click();
+  await confirmDialog(p);
   await expect(p.getByText(/Joined \d\d \w{3} \d{4}/)).toBeVisible();
   await expect(p.getByText("talent pool: no purge date")).toHaveCount(0);
   await expect(p.getByRole("region", { name: "Offer and joining" })).toHaveCount(0); // no more offer actions once joined
@@ -169,8 +169,8 @@ test("retention change with re-calculation updates purge dates (audited)", async
   await expect(p.getByRole("alert").filter({ hasText: "Photos can't be kept longer" })).toBeVisible();
   await p.getByLabel("Delete photos after (days)").fill("60");
   await p.getByLabel("Re-calculate the deletion dates").check();
-  p.once("dialog", (d) => d.accept());
   await p.getByRole("button", { name: "Save periods" }).click();
+  await confirmDialog(p);
   await expect(p.getByText("Existing deletion dates were re-calculated.")).toBeVisible();
   await shoot(p, "settings-retention");
   const [b] = await sql`select extract(epoch from (purge_after - decided_at)) / 86400 as d, extract(epoch from (photo_purge_after - decided_at)) / 86400 as pd from applications where id = ${people.B.appId}`;
@@ -206,8 +206,8 @@ test("rights requests: access ZIP and erase now", async () => {
   await form.getByRole("button", { name: "Log request" }).click();
   const item = p.getByRole("listitem").filter({ hasText: "Erasure" });
   await expect(item).toContainText("due");
-  p.once("dialog", (d) => d.accept("ERASE"));
   await item.getByRole("button", { name: "Erase now" }).click();
+  await confirmDialog(p, { typeWord: "ERASE" });
   await expect(p.getByText("Erased. The request is marked completed.")).toBeVisible();
   await expect(item.getByLabel("Status")).toHaveValue("completed"); // the form follows the refreshed status
   await shoot(p, "privacy", { width: 1366, height: 768 });
@@ -254,8 +254,8 @@ test("lobby TV: 30-day session, /tv only, admin can sign it out", async () => {
   expect((await tv.request.get("/api/exports/joined")).status()).toBe(403);
   const admin = pages.admin;
   await admin.goto("/dashboard/users");
-  admin.once("dialog", (d) => d.accept());
   await admin.getByRole("row").filter({ hasText: who.tv.email }).getByRole("button", { name: "Sign out everywhere" }).click();
+  await confirmDialog(admin);
   await expect(admin.getByRole("status")).toContainText("signed out everywhere");
   await tv.goto("/tv");
   await expect(tv).toHaveURL(/\/login$/);

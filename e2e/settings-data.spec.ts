@@ -3,7 +3,7 @@ import { removeFiles } from "./storage";
 import { expect, test, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
 import postgres from "postgres";
-import { signIn } from "./helpers";
+import { signIn, confirmDialog } from "./helpers";
 
 // Phase 3.5: lists, privacy notice and company profile live in the database and are edited in Settings, the way
 // the company's admin would. Everything this test changes is put back afterwards (and its candidates removed).
@@ -166,7 +166,7 @@ test("Lists: rename a certification, add an EHR, retire a source → intake and 
   // the old candidate keeps the retired items on the profile
   await page.getByRole("link", { name: `E2E Lists ${run} ${mobiles[0].slice(-2)}` }).click();
   await expect(page.getByText("COC", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Newspaper").first()).toBeVisible();
+  await expect(page.getByText("Newspaper").filter({ visible: true }).first()).toBeVisible(); // (the closed correction form lists it too)
 
   // and a returning visit does not prefill the retired certification
   await page.goto("/intake");
@@ -190,8 +190,8 @@ test("Privacy notice: fix the Hindi text and publish; old consents keep their ve
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Draft saved." })).toBeVisible();
   await shots("settings-notice-draft");
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Publish as new version" }).click();
+  await confirmDialog(page);
   // the draft is gone once published, so the page shows the new version in use
   await expect.poll(async () => (await sql`select status from privacy_notices where id = ${before.activeNoticeId}`)[0]?.status, { timeout: 10_000 }).toBe("retired");
   await expect(page.getByRole("button", { name: "Start a new version" })).toBeVisible();
@@ -226,7 +226,9 @@ test("Privacy notice: fix the Hindi text and publish; old consents keep their ve
   await page.getByRole("radiogroup", { name: "OK with voice process (calls)?" }).getByRole("radio", { name: "Yes" }).click();
   await page.getByRole("button", { name: /Next: consent/ }).click();
   await page.getByRole("button", { name: "The candidate can see the screen" }).click();
-  await expect(page.getByText(`Notice ${active.version}`)).toBeVisible();
+  // QA-006: the candidate sees when the version took effect, never its internal id
+  await expect(page.getByRole("dialog").getByText(/^Version effective \d{2} \w{3} \d{4}$/)).toBeVisible();
+  await expect(page.getByRole("dialog")).not.toContainText(active.version);
   await page.getByRole("button", { name: "हिन्दी" }).click();
   await expect(page.getByText(`संशोधित ${run}`)).toBeVisible();
   await expect(page.getByText(/Ritu Sharma/)).toBeVisible();

@@ -118,6 +118,8 @@ Read `PROGRESS.md` first and continue from where it stops.
   deleted, only retired. `options.ts` only seeds new tenants. Never hard-code a business list, company name, port, path or URL.
 - The privacy notice shown at intake is `getActiveNotice(tenantId)`; edits go to the draft and publish as a new version
   (`notice-db.ts`). Company name / logo / token prefix come from `getCompany(tenantId)`; the product name stays in `brand.ts`.
+  A published version is frozen: `privacy_notices.rendered` holds its EN + HI text with every placeholder filled, and intake
+  shows only that; settings changes that no longer match it show "publish an updated privacy notice?" (`noticeOutdated`). QA-007.
 - Machine-specific values: add them to `ConfigSchema` (`src/lib/config.ts`), `.env.example` and docs/INSTALL.md section 17; read
   them with `config()`, never `process.env` directly (except `DATABASE_URL` in `src/db/index.ts`).
 - Stages, scorecard criteria and reject reasons live in the database (Settings), not in code; the seed only
@@ -129,6 +131,12 @@ Read `PROGRESS.md` first and continue from where it stops.
 - Candidate-facing screens (consent, lobby TV, any future QR page) render inside `CandidateSurface` (`src/components/candidate-surface.tsx`): the staff page underneath is inert, staff shortcuts are off, and they never import staff-only components (`src/lib/candidate-facing.test.ts` enforces it). QA-005.
 - Intake: one visit per person per position per IST day (setting `intake_one_visit_per_day`); a second one needs a reason. Saves of the same mobile are serialised by an advisory lock; the client sends `expectedCandidateId`. The visit that describes a person now is `primaryFirst()` / `PRIMARY_VISIT_ORDER`, never just the latest row. QA-001/002/003.
 - Offers and joining only through `recordOffer` / `markJoined` (drive.ts), rules in `offerOutcome` / `canMarkJoined` (flow.ts).
+- Corrections: `PATCH /api/candidates/[id]` with `makeCorrection(withValues(lists, record values))` → `correctCandidate` (privacy.ts):
+  any intake field, source / notes of the primary visit, the other offer; logged as a completed correction request. QA-039.
+- Confirmations use `askConfirm` (`src/components/confirm-dialog.ts`), never `confirm()` / `prompt()`; opening one from a key
+  handler needs `e.preventDefault()` first (else that key closes it). e2e answers it with `confirmDialog(page)`.
+- Intake keeps what HR typed (mobile, lookup, details; never consent, CV or photo) in `sessionStorage` per staff member and
+  offers it back; cleared on save / cancel / token. QA-009.
 - Deleting candidate data only through `purge.ts` / `privacy.ts`: never joined, talent-pool or recently-visited candidates
   (`candidateErasable` in retention.ts). Delete files (`storage().delete(keys)`) only after the transaction commits.
 - Exports write an `exports` row and an `export.download` audit entry (kind + row count only).

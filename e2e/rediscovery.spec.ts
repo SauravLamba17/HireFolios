@@ -3,7 +3,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 import ExcelJS from "exceljs";
 import postgres from "postgres";
-import { shoot, signIn } from "./helpers";
+import { confirmDialog, shoot, signIn } from "./helpers";
 import { removeFiles } from "./storage";
 
 // Phase 3.6 (docs/REDISCOVERY.md): candidate 360 + rediscovery, in a throwaway tenant whose rows are made here.
@@ -245,13 +245,9 @@ test("D: contact twice → cooling warning; call-back set → due after a clock 
   // second contact inside the cooling period: the warning asks first; Cancel = nothing happens
   await contact.getByRole("button", { name: "WhatsApp" }).click();
   await expect(contact.getByTestId("wa-preview")).toContainText(`Hello ${people.P2.name}`);
-  const asked: string[] = [];
-  h.once("dialog", (d) => {
-    asked.push(d.message());
-    void d.dismiss();
-  });
   await contact.getByRole("link", { name: "Open WhatsApp" }).click();
-  expect(asked[0]).toContain("Contacted today by");
+  await expect(h.getByTestId("confirm-dialog")).toContainText("Contacted today by");
+  await confirmDialog(h, { cancel: true });
   await expect(contact.getByRole("form", { name: "Log the contact" })).toHaveCount(0);
   await shoot(h, "profile-contact-callbacks", { width: 1366, height: 768 });
 
@@ -287,6 +283,7 @@ test("D: contact twice → cooling warning; call-back set → due after a clock 
   await h.getByText("They asked not to be contacted…").click();
   await h.getByLabel("What did they say?").fill("Please do not call me again");
   await h.getByRole("button", { name: "Mark Do not contact" }).click();
+  await confirmDialog(h);
   await expect(h.getByTestId("dnc")).toContainText("Please do not call me again");
   await expect(h.getByRole("group", { name: "Contact" })).toHaveCount(0);
   await h.goto("/dashboard/callbacks");

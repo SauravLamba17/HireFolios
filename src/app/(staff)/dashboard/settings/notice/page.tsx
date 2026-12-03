@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
-import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { tenants } from "@/db/schema";
-import { getCompany } from "@/lib/company";
 import { formatDateTimeIST, formatDayIST } from "@/lib/ist";
-import { listNotices } from "@/lib/notice-db";
+import { draftBase } from "@/lib/notice";
+import { listNotices, noticeValues } from "@/lib/notice-db";
 import { requireStaff } from "@/lib/session";
 import { NoticeEditor, NoticePreview, StartDraft } from "./notice-editor";
 
@@ -12,14 +9,9 @@ export const metadata: Metadata = { title: "Privacy notice" };
 
 export default async function NoticePage() {
   const staff = await requireStaff("settings");
-  const [versions, company, [t]] = await Promise.all([
-    listNotices(staff.tenantId),
-    getCompany(staff.tenantId),
-    db.select({ photo: tenants.photoRetentionDays, data: tenants.dataRetentionDays }).from(tenants).where(eq(tenants.id, staff.tenantId)),
-  ]);
+  const [versions, vars] = await Promise.all([listNotices(staff.tenantId), noticeValues(staff.tenantId)]);
   const draft = versions.find((v) => v.status === "draft");
   const active = versions.find((v) => v.status === "active")!;
-  const vars = { company: company.name, photoDays: t.photo, dataDays: t.data };
   const contact = (v: typeof active) => ({ name: v.contactName, email: v.contactEmail, phone: v.contactPhone });
   return (
     <div className="space-y-6">
@@ -35,14 +27,15 @@ export default async function NoticePage() {
         </p>
         {active.sample && (
           <p className="mt-3 max-w-3xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
-            The notice in use is the <strong>starting draft</strong> ({active.version}). Have it checked by your legal adviser (and the Hindi by a native
-            speaker), name the contact person for data requests and complaints, then publish your own version.
+            The notice in use is the <strong>starting text</strong> ({active.version}). Have it checked by your legal adviser (and the Hindi by a native
+            speaker), name the contact person for data requests and complaints, then publish your own version. A new draft starts from the
+            current starting text.
           </p>
         )}
       </div>
 
       {draft ? (
-        <NoticeEditor draft={{ texts: draft.texts, ...contact(draft) }} vars={vars} />
+        <NoticeEditor draft={{ texts: draft.texts, ...contact(draft) }} vars={vars} base={draftBase(active)} />
       ) : (
         <StartDraft />
       )}
@@ -65,7 +58,9 @@ export default async function NoticePage() {
                     <span className="text-sm text-slate-600">Contact: {[v.contactName, v.contactEmail, v.contactPhone].filter(Boolean).join(", ") || "not named (HR desk)"}</span>
                   </summary>
                   <div className="border-t border-slate-200 p-4">
-                    <NoticePreview texts={v.texts} vars={vars} contact={contact(v)} />
+                    {/* QA-007: a published version shows its frozen text; only versions retired before texts were frozen are filled in with today's values */}
+                    {!v.rendered && <p className="mb-3 text-sm text-slate-600">Shown with today&apos;s company name and retention periods (this version was retired before notices kept their filled-in text).</p>}
+                    <NoticePreview texts={v.rendered ?? v.texts} vars={vars} contact={contact(v)} />
                   </div>
                 </details>
               </li>

@@ -57,3 +57,12 @@ export async function shoot(page: Page, name: string, restore = { width: 1280, h
   }
   await page.setViewportSize(restore);
 }
+
+/** The app's own confirmation dialog (src/components/confirm-dialog.ts): confirm it, or press its other button. */
+export async function confirmDialog(page: Page, opts: { typeWord?: string; cancel?: boolean } = {}) {
+  const d = page.getByTestId("confirm-dialog");
+  await d.waitFor();
+  if (opts.typeWord) await d.getByRole("textbox").fill(opts.typeWord);
+  await d.locator(opts.cancel ? "button[type=button]" : "button[type=submit]").click();
+  await d.waitFor({ state: "detached" });
+}

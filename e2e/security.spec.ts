@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 import postgres from "postgres";
-import { paceSignIn, signIn, submitSignIn } from "./helpers";
+import { paceSignIn, signIn, submitSignIn, confirmDialog } from "./helpers";
 
 // Phase 5 (internet-facing): two-factor sign-in, lockout, office IP allow-list, security headers and cookies,
 // session revocation, API rate limit. Throwaway tenant; every row made here is removed afterwards.
@@ -120,8 +120,8 @@ test("two-factor: enrol with an authenticator, sign in with a code, then with a 
   await pa.goto("/dashboard/users");
   const row = pa.getByRole("row").filter({ hasText: who.hr.email });
   await expect(row).toContainText("Two-factor on");
-  pa.once("dialog", (d) => d.accept());
   await row.getByRole("button", { name: "Reset two-factor" }).click();
+  await confirmDialog(pa);
   await expect(row).toContainText("Two-factor off");
   const audit = await sql`select action, meta from audit_log where tenant_id = ${tenantId} and entity_id = ${who.hr.id} and action = 'user.two_factor_reset'`;
   expect(audit).toHaveLength(1);
@@ -258,8 +258,8 @@ test("sessions: a copied cookie stops working after sign-out; password change an
   await signIn(p1, who.admin);
   await signIn(p2, who.admin);
   await p1.goto("/account/security");
-  p1.once("dialog", (d) => d.accept());
   await p1.getByRole("button", { name: "Sign out everywhere" }).click();
+  await confirmDialog(p1);
   await expect(p1).toHaveURL(/\/login$/);
   await p2.goto("/dashboard");
   await expect(p2).toHaveURL(/\/login$/);

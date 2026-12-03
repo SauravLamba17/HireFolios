@@ -1,15 +1,16 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 import postgres from "postgres";
-import { signIn } from "./helpers";
+import { confirmDialog, signIn } from "./helpers";
 import { removeFiles } from "./storage";
 
 // Phase 6 QA fixes (docs/QA-REVIEW-2026-12.md), in a throwaway tenant deleted afterwards:
-// QA-005 the consent screen can't reach staff UI; QA-001 / QA-002 / QA-003 one visit per person per day.
+// QA-005 the consent screen can't reach staff UI; QA-001 / QA-002 / QA-003 one visit per person per day;
+// QA-007 the notice text is frozen at publishing.
 const run = Date.now().toString(36);
 const sql = postgres(process.env.DATABASE_URL!);
 type Who = { id: string; email: string; password: string };
-const who: Record<"hr" | "hr2", Who> = {} as never;
+const who: Record<"hr" | "hr2" | "admin", Who> = {} as never;
 let tenantId = "";
 
 const pages: Record<string, Page> = {};
@@ -26,11 +27,11 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
     (${tenantId}, 'Registered', 1, false, '[]'), (${tenantId}, 'HR screen', 2, true, '[]'), (${tenantId}, 'Offer', 3, false, '[]')`;
   await sql`insert into jobs (tenant_id, title) values (${tenantId}, 'QA Caller')`;
   await sql`insert into jobs (tenant_id, title) values (${tenantId}, 'QA Coder')`;
-  for (const [key, name] of [["hr", "QA Desk One"], ["hr2", "QA Desk Two"]] as const) {
+  for (const [key, name, role] of [["hr", "QA Desk One", "hr"], ["hr2", "QA Desk Two", "hr"], ["admin", "QA Admin", "admin"]] as const) {
     const id = crypto.randomUUID();
     const email = `${key}-${run}@e2e-qa.example.test`;
     const password = `Pw-${crypto.randomUUID().slice(0, 12)}`;
-    await sql`insert into users (id, name, email, role, tenant_id) values (${id}, ${name}, ${email}, 'hr', ${tenantId})`;
+    await sql`insert into users (id, name, email, role, tenant_id) values (${id}, ${name}, ${email}, ${role}, ${tenantId})`;
     await sql`insert into accounts (id, account_id, provider_id, user_id, password) values (${crypto.randomUUID()}, ${id}, 'credential', ${id}, ${await hashPassword(password)})`;
     who[key] = { id, email, password };
     pages[key] = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
@@ -41,7 +42,7 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
 test.afterAll(async () => {
   for (const p of Object.values(pages)) await p.context().close();
   const t = [tenantId];
-  for (const q of ["scorecards", "queue_events", "candidate_files", "consents"]) await sql`delete from ${sql(q)} where tenant_id in ${sql(t)}`;
+  for (const q of ["scorecards", "queue_events", "candidate_files", "consents", "dsr_requests", "other_offers"]) await sql`delete from ${sql(q)} where tenant_id in ${sql(t)}`;
   await sql`delete from applications where tenant_id in ${sql(t)}`;
   for (const q of ["panels", "drives", "candidates", "daily_counters", "audit_log", "reject_reasons", "option_items", "privacy_notices", "tenant_settings", "users", "jobs", "stages", "locations"])
     await sql`delete from ${sql(q)} where tenant_id in ${sql(t)}`;
@@ -171,4 +172,131 @@ test("QA-001: same mobile, same position, same day is refused unless HR gives a 
   await expect(p.getByRole("button", { name: "Save offer" })).toBeVisible();
   await p.goto(`/dashboard?q=${mobile}`);
   await expect(p.locator("main")).toContainText("Selected");
+});
+
+test("QA-007: changing retention never changes the notice in use; settings ask for a new version", async () => {
+  const p = pages.hr;
+  const consentText = async () => {
+    await toConsent(p, rnd(), `Frozen ${run}`);
+    const dialog = p.getByRole("dialog", { name: "Privacy notice" });
+    const en = await dialog.innerText();
+    await dialog.getByRole("button", { name: "हिन्दी" }).click();
+    const hi = await p.getByRole("dialog").innerText();
+    return { en, hi };
+  };
+  const before = await consentText();
+  const [{ photo }] = await sql`select photo_retention_days as photo from tenants where id = ${tenantId}`;
+  expect(before.en).toContain(`after ${photo} days`);
+
+  // the admin shortens the photo period, as the reviewer did
+  const a = pages.admin;
+  await a.goto("/dashboard/settings");
+  await a.getByLabel("Delete photos after (days)").fill(String(photo - 30));
+  await a.getByRole("button", { name: "Save periods" }).click();
+  await expect(a.getByRole("status").filter({ hasText: /^Saved\./ })).toBeVisible();
+  await expect(a.getByTestId("notice-outdated")).toContainText("publish an updated privacy notice?");
+
+  // the candidate still reads exactly the published words (byte for byte, both languages)
+  const after = await consentText();
+  expect(after.en).toBe(before.en);
+  expect(after.hi).toBe(before.hi);
+  expect(after.en).not.toContain(`after ${photo - 30} days`);
+  const [n] = await sql`select rendered from privacy_notices where tenant_id = ${tenantId} and status = 'active'`;
+  expect(JSON.stringify(n.rendered)).toContain(`${photo} days`);
+});
+
+test("QA-039: HR corrects every detail typed at intake; logged as a correction, field names only", async () => {
+  const p = pages.hr;
+  const mobile = rnd();
+  await toConsent(p, mobile, `Fix Me ${run}`);
+  await toSave(p);
+  await p.getByRole("button", { name: "Save and get token" }).click();
+  await expect(p.getByTestId("token")).toBeVisible();
+  const [{ id }] = await sql`select id from candidates where mobile = ${mobile} and tenant_id = ${tenantId}`;
+
+  await p.goto(`/dashboard/candidates/${id}`);
+  await p.getByText("Correct details", { exact: true }).click();
+  await p.getByLabel("Education").selectOption({ index: 2 });
+  await p.getByLabel("Experience years").selectOption("3");
+  await p.getByLabel("Experience months").selectOption("6");
+  await p.getByLabel("Current CTC (LPA, optional)").fill("2.5");
+  await p.getByLabel("Expected CTC (LPA, optional)").fill("3.2");
+  await p.getByLabel("Notice period").selectOption({ index: 2 });
+  await p.getByRole("group", { name: "Languages spoken" }).getByRole("button").first().click();
+  await p.getByLabel("Skills (optional)").fill("Denials, AR follow-up");
+  await p.getByLabel("Typing speed (WPM, optional)").fill("42");
+  await p.getByRole("radiogroup", { name: "OK with night / US shift?" }).getByRole("radio", { name: "No" }).click();
+  await p.getByLabel("How did they hear about us?").selectOption({ index: 2 });
+  await p.getByLabel("Notes for the interview panel (optional)").fill(`Corrected note ${run}`);
+  await p.getByText("More details (optional)").click();
+  await p.locator("#otherCompany").fill(`Other Co ${run}`); // the profile also has the "Other offers in hand" form
+  await p.locator("#otherCtcLpa").fill("3.4");
+  await p.getByRole("button", { name: "Save corrections" }).click();
+  await expect(p.getByRole("status").filter({ hasText: /^Saved\. The correction is logged/ })).toBeVisible();
+
+  const [c] = await sql`select qualification, experience_months, current_ctc, expected_ctc, notice_days, languages, skills, typing_wpm, night_shift_ok from candidates where id = ${id}`;
+  expect(c).toMatchObject({ experience_months: 42, current_ctc: 250000, expected_ctc: 320000, skills: "Denials, AR follow-up", typing_wpm: 42, night_shift_ok: false });
+  expect(c.languages.length).toBeGreaterThan(0);
+  const [a] = await sql`select source, hr_notes from applications where candidate_id = ${id}`;
+  expect(a.hr_notes).toBe(`Corrected note ${run}`);
+  const [o] = await sql`select company, offered_ctc from other_offers where candidate_id = ${id}`;
+  expect(o).toMatchObject({ company: `Other Co ${run}`, offered_ctc: 340000 });
+
+  const [log] = await sql`select meta from audit_log where tenant_id = ${tenantId} and action = 'candidate.correct' and entity_id = ${id}`;
+  for (const f of ["education", "experienceMonths", "currentCtc", "expectedCtc", "noticeDays", "languages", "skills", "typingWpm", "nightShiftOk", "source", "hrNotes", "otherOffer"])
+    expect(String(log.meta.fields).split(",")).toContain(f);
+  const [dsr] = await sql`select kind, status, resolution from dsr_requests where candidate_id = ${id}`;
+  expect(dsr).toMatchObject({ kind: "correction", status: "completed" });
+  for (const text of [JSON.stringify(log.meta), dsr.resolution]) {
+    expect(text).not.toContain("Other Co"); // names of fields, never their values
+    expect(text).not.toContain("Corrected note");
+    expect(text).not.toContain("Denials");
+  }
+
+  // a value the person already has stays valid after its list item is retired; only new choices must be active
+  await sql`update option_items set active = false where tenant_id = ${tenantId} and list = 'education' and label = ${c.qualification}`;
+  await p.reload();
+  await p.getByText("Correct details", { exact: true }).click();
+  await p.getByLabel("City").fill("Noida");
+  await p.getByRole("button", { name: "Save corrections" }).click();
+  await expect(p.getByRole("status").filter({ hasText: /^Saved\./ })).toBeVisible();
+  expect((await sql`select city, qualification from candidates where id = ${id}`)[0]).toMatchObject({ city: "Noida", qualification: c.qualification });
+});
+
+test("QA-009: leaving a half-typed intake asks (app dialog); coming back offers what was typed; Discard clears it", async () => {
+  const p = pages.hr2;
+  const mobile = rnd();
+  await p.goto("/intake");
+  await p.getByRole("textbox", { name: "Mobile number" }).fill(mobile);
+  await p.getByRole("button", { name: "Find" }).click();
+  await p.getByRole("button", { name: /Next: details|Continue with this candidate/ }).click();
+  await p.getByLabel("Full name").fill(`Kept Draft ${run}`);
+  await p.getByLabel("City").fill("Rohini");
+
+  // a header link asks first; Stay keeps everything on screen
+  await p.getByRole("link", { name: "Candidates", exact: true }).click();
+  await expect(p.getByTestId("confirm-dialog")).toContainText("Leave this candidate?");
+  await confirmDialog(p, { cancel: true });
+  await expect(p.getByLabel("Full name")).toHaveValue(`Kept Draft ${run}`);
+  await p.getByRole("link", { name: "Candidates", exact: true }).click();
+  await confirmDialog(p);
+  await expect(p).toHaveURL(/\/dashboard/);
+
+  // back on New candidate: the typed details are offered (never consent, CV or photo)
+  await p.goto("/intake");
+  const offer = p.getByTestId("intake-draft");
+  await expect(offer).toContainText(`Kept Draft ${run}`);
+  await offer.getByRole("button", { name: "Restore" }).click();
+  await expect(p.getByLabel("Full name")).toHaveValue(`Kept Draft ${run}`);
+  await expect(p.getByLabel("City")).toHaveValue("Rohini");
+  const stored = await p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("hf-intake-draft:")).map((k) => sessionStorage.getItem(k)));
+  expect(stored.join()).not.toMatch(/photo|blob:|agreed/);
+
+  // Discard (the app dialog) clears it: nothing is offered next time
+  await p.getByRole("button", { name: "Cancel" }).first().click();
+  await expect(p.getByTestId("confirm-dialog")).toContainText("Discard this candidate's details?");
+  await confirmDialog(p);
+  await p.goto("/intake");
+  await expect(p.getByRole("textbox", { name: "Mobile number" })).toBeVisible();
+  await expect(p.getByTestId("intake-draft")).toHaveCount(0);
 });

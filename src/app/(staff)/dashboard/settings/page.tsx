@@ -5,6 +5,7 @@ import { auditLog, jobs, locations, rejectReasons, stages, tenants } from "@/db/
 import { formatDateTimeIST } from "@/lib/ist";
 import { activeLabels } from "@/lib/lists";
 import { getOptionLists } from "@/lib/lists-db";
+import { noticeOutdated } from "@/lib/notice-db";
 import { planPurge } from "@/lib/purge";
 import { requireStaff } from "@/lib/session";
 import { DriveSettings } from "./drive-settings";
@@ -72,6 +73,7 @@ export default async function SettingsPage() {
         dataRetentionDays={tenant.data}
         preview={{ photos: preview[0]?.photos.length ?? 0, candidates: preview[0]?.candidates.length ?? 0 }}
         lastRun={lastRun ? formatDateTimeIST(lastRun.at) : null}
+        noticeOutdated={await noticeOutdated(staff.tenantId)}
       />
     </div>
   );

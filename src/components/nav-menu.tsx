@@ -20,7 +20,7 @@ export function Menu({
   className = "",
   children,
 }: {
-  label: string; // accessible name of the button (and of the menu)
+  label?: string; // accessible name of the button (and of the menu); omit to name it by its visible content
   button: ReactNode; // what the button shows
   active?: boolean;
   align?: "left" | "right";

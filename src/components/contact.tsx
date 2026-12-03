@@ -4,13 +4,24 @@
 // warning and the contact log, call-backs, consent after the visit, Do not contact. All go to
 // /api/candidates/[id]/rediscovery; the app never sends anything itself (tel: and wa.me links only).
 import { useState, type FormEvent } from "react";
+import { askConfirm } from "@/components/confirm-dialog";
 import { useRediscovery } from "@/components/rediscovery";
 import { CHANNELS, CONSENT_CHANNELS, CONTACT_OUTCOMES, PURPOSES, telLink, waLink, type Channel, type Purpose } from "@/lib/rediscovery/contact";
 
 export type Template = { id: string; label: string; text: string };
 
-/** Asks before contacting again inside the cooling period. Never blocks: Continue goes ahead. */
-const okToContact = (cooling: string | null) => !cooling || window.confirm(`${cooling}\n\nOK = Continue, Cancel = don't contact now.`);
+/** Inside the cooling period the link asks first (the app's dialog); Continue opens it. Never blocks. */
+function contactAfterCooling(e: React.MouseEvent<HTMLAnchorElement>, cooling: string | null, then: () => void) {
+  if (!cooling) return then(); // the link opens as usual
+  e.preventDefault();
+  const a = e.currentTarget;
+  void askConfirm({ title: "Contact again?", message: cooling, confirmLabel: "Continue", cancelLabel: "Not now" }).then((ok) => {
+    if (!ok) return;
+    if (a.target === "_blank") window.open(a.href, "_blank", "noreferrer");
+    else window.location.href = a.href;
+    then();
+  });
+}
 
 export function ContactPanel({
   candidateId,
@@ -53,11 +64,12 @@ export function ContactPanel({
       <div className="flex flex-wrap gap-2">
         <a
           href={telLink(mobile)}
-          onClick={(e) => {
-            if (!okToContact(cooling)) return e.preventDefault();
-            setLogging("call");
-            setPicking(false);
-          }}
+          onClick={(e) =>
+            contactAfterCooling(e, cooling, () => {
+              setLogging("call");
+              setPicking(false);
+            })
+          }
           className="btn btn-secondary"
         >
           Call
@@ -82,11 +94,12 @@ export function ContactPanel({
             href={chosen ? waLink(mobile, chosen.text) : "#"}
             target="_blank"
             rel="noreferrer"
-            onClick={(e) => {
-              if (!okToContact(cooling)) return e.preventDefault();
-              setLogging("whatsapp");
-              setPicking(false);
-            }}
+            onClick={(e) =>
+              contactAfterCooling(e, cooling, () => {
+                setLogging("whatsapp");
+                setPicking(false);
+              })
+            }
             className="btn btn-primary"
           >
             Open WhatsApp
@@ -244,7 +257,7 @@ export function ConsentBox({ candidateId, inPool, poolUntilText, withdrawnText, 
             onSubmit={async (e) => {
               e.preventDefault();
               const d = String(new FormData(e.currentTarget).get("day"));
-              if (!window.confirm("Withdraw talent-pool consent? The person leaves the pool, bulk lists and call-backs, and normal deletion dates start from this date.")) return;
+              if (!(await askConfirm({ title: "Withdraw talent-pool consent?", message: "The person leaves the pool, bulk lists and call-backs, and normal deletion dates start from this date.", confirmLabel: "Withdraw consent", danger: true }))) return;
               await post({ action: "consentWithdraw", day: d }, "Consent withdrawn.");
             }}
           >
@@ -312,6 +325,12 @@ export function DncBox({ candidateId, dnc, canClear }: { candidateId: string; dn
           onSubmit={async (e) => {
             e.preventDefault();
             const v = String(new FormData(e.currentTarget).get("v") ?? "");
+            const sure = await askConfirm(
+              dnc
+                ? { title: "Clear Do not contact?", message: "HR can contact this person again.", confirmLabel: "Clear it" }
+                : { title: "Mark Do not contact?", message: "Nobody can call or message this person from here until an admin clears it.", confirmLabel: "Mark Do not contact", danger: true },
+            );
+            if (!sure) return;
             if (await post(dnc ? { action: "dncClear", note: v } : { action: "dncSet", reason: v }, dnc ? "Do not contact cleared." : "Marked Do not contact.")) setOpen(false);
           }}
         >

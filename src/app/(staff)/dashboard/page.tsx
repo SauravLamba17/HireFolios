@@ -178,7 +178,7 @@ export default async function DashboardPage({ searchParams }: Props) {
               {r.photo_id ? (
                 <Image src={`/api/files/${r.photo_id}`} unoptimized width={64} height={85} alt="" loading="lazy" className="h-[85px] w-16 rounded-md object-cover" />
               ) : (
-                <div className="grid h-[85px] w-16 place-items-center rounded-md bg-slate-100 text-xs text-slate-500">No photo</div>
+                <div className="grid h-[85px] w-16 place-items-center rounded-md bg-slate-100 text-xs text-slate-600">No photo</div>
               )}
               <div className="min-w-0 flex-1 space-y-1">
                 <Link href={`/dashboard/candidates/${r.id}`} className="text-lg font-semibold text-blue-800 underline-offset-2 hover:underline">

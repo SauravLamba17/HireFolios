@@ -4,9 +4,11 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CV_KIND_LABELS, cvBytesMatch, cvFileKind, makeIntakeDetails, normalizeMobile, type IntakeConflict, type IntakeResult, type LookupResult, type UploadLimits } from "@/lib/intake";
 import type { OptionLists } from "@/lib/lists";
-import { formatDateIST, formatDayIST } from "@/lib/ist";
-import { contactText, NOTICE_LANGUAGES, renderNotice, type NoticeTexts } from "@/lib/notice";
+import { formatDateIST, formatDateTimeIST, formatDayIST } from "@/lib/ist";
+import { NOTICE_LANGUAGES, type NoticeTexts } from "@/lib/notice";
 import { CandidateSurface } from "@/components/candidate-surface";
+import { askConfirm } from "@/components/confirm-dialog";
+import { useRouter } from "next/navigation";
 import { ConsentScreen, type ConsentStage, type ConsentState } from "./consent-screen";
 import { OUTCOME_LABELS } from "@/lib/options";
 import { Camera, type Shot } from "./camera";
@@ -39,25 +41,30 @@ function uuid() {
 
 const shot = (blob: Blob): Shot => ({ blob, url: URL.createObjectURL(blob) });
 
-type ActiveNotice = { version: string; texts: NoticeTexts; contact: { name: string | null; email: string | null; phone: string | null } };
+/** The notice in use, exactly as frozen when it was published (QA-007). */
+type ActiveNotice = { version: string; effectiveDate: string | null; text: NoticeTexts };
+
+/** QA-009: what HR typed, kept in this browser tab (sessionStorage) per staff member and offered back on return.
+ *  Only the mobile, the lookup and the details: consent, CV and photo are always taken again. */
+type Draft = { savedAt: number; mobileInput: string; lookup: LookupResult | null; details: DetailsState; reachedDetails: boolean };
+const DRAFT_HOURS = 12;
+const LEAVE_MESSAGE = "Nothing is saved yet. What you typed is kept in this tab and offered back when you open New candidate again.";
 
 export function IntakeWizard({
+  draftKey,
   jobs,
-  company,
-  photoDays,
-  dataDays,
   lists,
   notice,
   limits,
 }: {
+  /** the signed-in staff member's id: one draft per person and tab */
+  draftKey: string;
   jobs: Job[];
-  company: string;
-  photoDays: number;
-  dataDays: number;
   lists: OptionLists;
   notice: ActiveNotice;
   limits: UploadLimits;
 }) {
+  const router = useRouter();
   const detailsSchema = useMemo(() => makeIntakeDetails(lists), [lists]);
   const { maxCvFiles: MAX_CV_FILES, maxCvPages: MAX_CV_PAGES, maxUploadBytes: MAX_UPLOAD_BYTES } = limits;
   const mb = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024);
@@ -95,6 +102,30 @@ export function IntakeWizard({
   const candidateFacing = step === "consent" && (consentStage === "notice" || consentStage === "handback" || consentStage === "refused");
   const dirty = step !== "token" && (mobileInput.trim() !== "" || step !== "mobile");
 
+  // QA-009: keep what was typed; offer it back when the page opens again
+  const draftStore = `hf-intake-draft:${draftKey}`;
+  const [draftOffer, setDraftOffer] = useState<Draft | null>(null);
+  useEffect(() => {
+    try {
+      const d = JSON.parse(sessionStorage.getItem(draftStore) ?? "null") as Draft | null;
+      if (d && Date.now() - d.savedAt < DRAFT_HOURS * 3_600_000) setDraftOffer(d);
+      else sessionStorage.removeItem(draftStore);
+    } catch {
+      sessionStorage.removeItem(draftStore);
+    }
+  }, [draftStore]);
+  useEffect(() => {
+    if (draftOffer || !dirty) return; // an unanswered offer is never overwritten
+    const d: Draft = { savedAt: Date.now(), mobileInput, lookup, details, reachedDetails: maxStep >= indexOf("details") };
+    sessionStorage.setItem(draftStore, JSON.stringify(d));
+  }, [draftOffer, dirty, mobileInput, lookup, details, maxStep, draftStore]);
+  useEffect(() => {
+    if (!dirty) return;
+    document.body.dataset.unsavedIntake = "1"; // read by the quick-look before it leaves the page
+    return () => void delete document.body.dataset.unsavedIntake;
+  }, [dirty]);
+  const forgetDraft = useCallback(() => sessionStorage.removeItem(draftStore), [draftStore]);
+
   const live = useRef({ step, maxStep, candidateFacing });
   live.current = { step, maxStep, candidateFacing };
 
@@ -129,10 +160,11 @@ export function IntakeWizard({
     const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a[href]");
-      if (a && !a.hasAttribute("download") && !confirm("Leave this candidate? Nothing has been saved yet.")) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      if (!a || a.hasAttribute("download") || a.getAttribute("target") === "_blank" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const href = a.getAttribute("href")!;
+      void askConfirm({ title: "Leave this candidate?", message: LEAVE_MESSAGE, confirmLabel: "Leave", cancelLabel: "Stay" }).then((ok) => ok && router.push(href));
     };
     window.addEventListener("beforeunload", onUnload);
     window.addEventListener("click", onClick, true);
@@ -140,7 +172,7 @@ export function IntakeWizard({
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("click", onClick, true);
     };
-  }, [dirty]);
+  }, [dirty, router]);
 
   const clearFiles = useCallback(() => {
     setPages((p) => {
@@ -157,6 +189,7 @@ export function IntakeWizard({
   }, []);
 
   const reset = useCallback(() => {
+    forgetDraft();
     clearFiles();
     setMobileInput("");
     setLookup(null);
@@ -173,7 +206,19 @@ export function IntakeWizard({
     setResult(null);
     setMaxStep(0);
     goTo("mobile");
-  }, [clearFiles, goTo]);
+  }, [clearFiles, goTo, forgetDraft]);
+
+  function restoreDraft(d: Draft) {
+    setDraftOffer(null);
+    setMobileInput(d.mobileInput);
+    setLookup(d.lookup);
+    setDetails(d.details);
+    if (d.reachedDetails && d.lookup) goTo("details");
+  }
+  function discardDraft() {
+    forgetDraft();
+    setDraftOffer(null);
+  }
 
   // Keyboard first: each step puts the cursor on its first field (or the button marked data-autofocus).
   useEffect(() => {
@@ -190,11 +235,13 @@ export function IntakeWizard({
   // Esc = back one step (asks first). Not while the candidate is reading the notice, nor on the token screen.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return; // Esc in a dialog only closes it
       const { step: cur, candidateFacing: locked } = live.current;
       if (locked || cur === "mobile" || cur === "token") return;
       const prev = STEPS[indexOf(cur) - 1]?.key;
-      if (prev && confirm("Go back to the previous step?")) goTo(prev);
+      if (!prev) return;
+      e.preventDefault(); // otherwise this same Esc closes the dialog the moment it opens
+      void askConfirm({ title: "Go back to the previous step?", message: "What you typed stays.", confirmLabel: "Go back", cancelLabel: "Stay here" }).then((ok) => ok && goTo(prev));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -215,6 +262,7 @@ export function IntakeWizard({
     e.preventDefault();
     const mobile = normalizeMobile(mobileInput);
     setLookupError(null);
+    if (draftOffer) discardDraft(); // a new candidate instead of the kept one
     if (!mobile) return setLookupError("Enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9.");
     setLookupBusy(true);
     try {
@@ -308,6 +356,7 @@ export function IntakeWizard({
       const body = await res.json().catch(() => null);
       if (res.ok && body?.token) {
         setResult(body as IntakeResult);
+        forgetDraft();
         goTo("token");
       } else if (res.status === 409 && body?.code) {
         setConflict(body as IntakeConflict);
@@ -329,7 +378,7 @@ export function IntakeWizard({
   }
 
   const job = jobs.find((j) => j.id === details.jobId);
-  const text = renderNotice(notice.texts[consent.language], { company, photoDays, dataDays, contact: contactText(consent.language, notice.contact) });
+  const text = notice.text[consent.language];
   const cur = indexOf(step);
 
   const nav = (back: Step | null, next: React.ReactNode) => (
@@ -353,7 +402,7 @@ export function IntakeWizard({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => confirm("Cancel this candidate? Nothing has been saved.") && reset()}
+            onClick={async () => (await askConfirm({ title: "Discard this candidate's details?", message: "Nothing has been saved. Everything typed for this candidate is cleared.", confirmLabel: "Discard", cancelLabel: "Keep", danger: true })) && reset()}
           >
             Cancel
           </button>
@@ -367,7 +416,7 @@ export function IntakeWizard({
               key={s.key}
               aria-current={i === cur ? "step" : undefined}
               className={`rounded-md border-b-4 py-2 font-medium ${
-                i === cur ? "border-blue-700 text-blue-800" : i < cur ? "border-blue-300 text-slate-700" : "border-slate-200 text-slate-400"
+                i === cur ? "border-blue-700 text-blue-800" : i < cur ? "border-blue-300 text-slate-700" : "border-slate-200 text-slate-600" // QA-049: upcoming steps were 2.51:1
               }`}
             >
               {i < cur ? "✓ " : `${i + 1}. `}
@@ -380,6 +429,22 @@ export function IntakeWizard({
       {step === "mobile" && (
         <section className="card mx-auto max-w-3xl space-y-5" aria-labelledby="mobile-h" data-step-root>
           <h2 id="mobile-h" className="text-lg font-semibold">Candidate&apos;s mobile number</h2>
+          {draftOffer && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950" data-testid="intake-draft">
+              <p>
+                <strong>Not saved yet:</strong> {draftOffer.details.fullName || "a candidate"} ({draftOffer.mobileInput || "no mobile"}), typed at{" "}
+                {formatDateTimeIST(new Date(draftOffer.savedAt))}. Restore it to carry on; consent, CV and photo are taken again.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-3">
+                <button type="button" className="btn btn-primary" onClick={() => restoreDraft(draftOffer)} data-autofocus>
+                  Restore
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={discardDraft}>
+                  Discard
+                </button>
+              </div>
+            </div>
+          )}
           <form onSubmit={onFind} className="flex flex-wrap gap-3">
             <label htmlFor="mobile" className="sr-only">Mobile number</label>
             <input
@@ -432,7 +497,7 @@ export function IntakeWizard({
                 {lookup.photoFileId ? (
                   <Image src={`/api/files/${lookup.photoFileId}`} unoptimized width={96} height={128} alt="Last photo" className="h-32 w-24 rounded-md object-cover" />
                 ) : (
-                  <div className="grid h-32 w-24 place-items-center rounded-md bg-slate-100 text-sm text-slate-500">No photo</div>
+                  <div className="grid h-32 w-24 place-items-center rounded-md bg-slate-100 text-sm text-slate-600">No photo</div>
                 )}
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-blue-800">Returning candidate</p>
@@ -540,7 +605,8 @@ export function IntakeWizard({
             stage={consentStage}
             consent={consent}
             text={text}
-            versionLabel={`Notice ${notice.version}`}
+            // QA-006: a date the candidate understands, never the internal version id
+            versionLabel={notice.effectiveDate ? (consent.language === "hi" ? `सूचना का संस्करण, लागू: ${formatDayIST(notice.effectiveDate)}` : `Version effective ${formatDayIST(notice.effectiveDate)}`) : ""}
             onChange={(p) => setConsent((c) => ({ ...c, ...p }))}
             onStage={setConsentStage}
             onContinue={() => goTo("cv")}

@@ -143,6 +143,9 @@ export const privacyNotices = pgTable(
     effectiveDate: date("effective_date"),
     // { en: NoticeTexts, hi: NoticeTexts } with {company} {photoDays} {dataDays} {contact} placeholders (src/lib/notice.ts)
     texts: jsonb("texts").notNull(),
+    // QA-007: the exact text candidates see ({ en, hi }, every placeholder filled), frozen when the version is published
+    // (or, for a version published before this column existed, the first time it is shown). Never changed afterwards.
+    rendered: jsonb("rendered"),
     contactName: text("contact_name"),
     contactEmail: text("contact_email"),
     contactPhone: text("contact_phone"),

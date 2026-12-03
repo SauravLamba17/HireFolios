@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { askConfirm } from "@/components/confirm-dialog";
 import { send } from "@/lib/send";
 
 type Opt = { id: string; label: string };
@@ -11,7 +12,7 @@ function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function run(body: Record<string, unknown>, confirmText?: string) {
-    if (confirmText && !confirm(confirmText)) return false;
+    if (confirmText && !(await askConfirm({ title: confirmText, confirmLabel: "Yes" }))) return false;
     setBusy(true);
     setError(null);
     const err = await send("/api/drive", "POST", body);

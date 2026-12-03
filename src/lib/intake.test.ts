@@ -3,7 +3,7 @@ import { ageOn, latestAdultDob, makeIntakeDetails, makeIntakeRequest, normalizeM
 import { defaultOptionLists } from "./lists";
 import { todayIST } from "./ist";
 import { formatLpa, lpaToRupees, rupeesToLpa } from "./money";
-import { contactText, DEFAULT_NOTICE_TEXTS, noticeProblems, renderNotice } from "./notice";
+import { contactText, DEFAULT_NOTICE_TEXTS, NOTICE_TEXTS_2026_11_10, noticeProblems, renderNotice } from "./notice";
 
 const lists = defaultOptionLists();
 const IntakeDetails = makeIntakeDetails(lists);
@@ -162,7 +162,7 @@ describe("lists from the database", () => {
 });
 
 describe("privacy notice", () => {
-  const vars = { company: "Acme", photoDays: 180, dataDays: 365, contact: "Ritu, dpo@acme.test" };
+  const vars = { company: "Acme", photoDays: 180, dataDays: 365, poolMonths: 24, contact: "Ritu, dpo@acme.test" };
   it("has the same parts in English and Hindi, with the tenant's retention", () => {
     const en = renderNotice(DEFAULT_NOTICE_TEXTS.en, vars);
     const hi = renderNotice(DEFAULT_NOTICE_TEXTS.hi, vars);
@@ -175,9 +175,13 @@ describe("privacy notice", () => {
       expect(JSON.stringify(t)).not.toMatch(/\{\w+\}/); // every placeholder filled
     }
     expect(en.paragraphs.join(" ")).toMatch(/Aadhaar/);
+    expect(en.paragraphs.join(" ")).toContain("24 months"); // QA-006: the talent-pool keep period
+    expect(hi.talentPool).toContain("24 महीने");
+    expect(JSON.stringify(en)).not.toMatch(/office computer/); // true on the office PC and on AWS alike
+    expect(JSON.stringify(en)).toContain("Ritu, dpo@acme.test"); // the contact sentence is part of the starting text
   });
-  it("the starting text is exactly what the version draft-2026-11-10 showed", () => {
-    expect(renderNotice(DEFAULT_NOTICE_TEXTS.en, vars).paragraphs[0]).toBe(
+  it("the text of version draft-2026-11-10 is kept word for word", () => {
+    expect(renderNotice(NOTICE_TEXTS_2026_11_10.en, vars).paragraphs[0]).toBe(
       "Acme's HR team is recording these details for your job application: name, mobile number, email, date of birth, city, education, experience, current and expected salary, certifications and skills, a photo of you, and photos of your CV pages.",
     );
   });

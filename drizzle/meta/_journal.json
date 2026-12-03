@@ -64,6 +64,13 @@
       "when": 1796230390987,
       "tag": "0008_qa_second_visit",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796274949207,
+      "tag": "0009_qa_notice_frozen",
+      "breakpoints": true
     }
   ]
 }

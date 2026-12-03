@@ -27,7 +27,7 @@ export type HrExtras = {
 };
 
 const STATUS_TONE: Record<string, string> = {
-  hired: "bg-emerald-600 text-white",
+  hired: "bg-emerald-700 text-white",
   selected: "bg-green-50 text-green-800",
   not_hired: "bg-red-50 text-red-800",
   didnt_finish: "bg-slate-200 text-slate-700",

@@ -5,10 +5,20 @@ import "server-only";
 import { cache } from "react";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { privacyNotices } from "@/db/schema";
+import { privacyNotices, tenants } from "@/db/schema";
 import { FlowError } from "@/lib/flow";
+import { getSettings } from "@/lib/rediscovery/settings-db";
 import { todayIST } from "@/lib/ist";
-import { CONTACT_SENTENCE, DEFAULT_NOTICE_TEXTS, DEFAULT_NOTICE_VERSION, NOTICE_LANGUAGES, noticeProblems, type NoticeTexts } from "@/lib/notice";
+import {
+  DEFAULT_NOTICE_TEXTS,
+  DEFAULT_NOTICE_VERSION,
+  draftBase,
+  noticeProblems,
+  renderTexts,
+  sameTexts,
+  type NoticeTexts,
+  type NoticeValues,
+} from "@/lib/notice";
 
 export type NoticeRow = {
   id: string;
@@ -16,6 +26,8 @@ export type NoticeRow = {
   status: "draft" | "active" | "retired";
   effectiveDate: string | null;
   texts: NoticeTexts;
+  /** The filled-in text frozen at publishing (QA-007); null only for retired versions from before Phase 6. */
+  rendered: NoticeTexts | null;
   contactName: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
@@ -28,6 +40,7 @@ const cols = {
   status: privacyNotices.status,
   effectiveDate: privacyNotices.effectiveDate,
   texts: privacyNotices.texts,
+  rendered: privacyNotices.rendered,
   contactName: privacyNotices.contactName,
   contactEmail: privacyNotices.contactEmail,
   contactPhone: privacyNotices.contactPhone,
@@ -48,13 +61,42 @@ export async function ensureNotice(tenantId: string, tx: Tx | typeof db = db) {
   seeded.add(tenantId);
 }
 
-/** The version shown at intake. */
-export const getActiveNotice = cache(async (tenantId: string): Promise<NoticeRow> => {
+/** Today's values for the placeholders: company name, retention periods and talent-pool keep period of the tenant. */
+export async function noticeValues(tenantId: string, tx: Tx | typeof db = db): Promise<NoticeValues> {
+  const [[t], s] = await Promise.all([
+    tx.select({ company: tenants.name, photoDays: tenants.photoRetentionDays, dataDays: tenants.dataRetentionDays }).from(tenants).where(eq(tenants.id, tenantId)),
+    getSettings(tenantId, tx),
+  ]);
+  return { ...t, poolMonths: s.talent_pool_keep_months };
+}
+const contactOf = (r: Pick<NoticeRow, "contactName" | "contactEmail" | "contactPhone">) => ({ name: r.contactName, email: r.contactEmail, phone: r.contactPhone });
+
+export type ActiveNotice = NoticeRow & { rendered: NoticeTexts };
+
+/** The version shown at intake, with its frozen text. A version published before the text was frozen is frozen now,
+ *  once (coalesce: two requests at the same moment keep the same text). */
+export const getActiveNotice = cache(async (tenantId: string): Promise<ActiveNotice> => {
   await ensureNotice(tenantId);
-  const [row] = await db.select(cols).from(privacyNotices).where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "active")));
+  const [row] = (await db.select(cols).from(privacyNotices).where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "active")))) as NoticeRow[];
   if (!row) throw new Error("No active privacy notice"); // cannot happen after ensureNotice: one active is never retired without a successor
-  return row as NoticeRow;
+  if (!row.rendered) {
+    const text = renderTexts(row.texts, await noticeValues(tenantId), contactOf(row));
+    const [r] = await db
+      .update(privacyNotices)
+      .set({ rendered: sql`coalesce(${privacyNotices.rendered}, ${JSON.stringify(text)}::jsonb)` })
+      .where(eq(privacyNotices.id, row.id))
+      .returning({ rendered: privacyNotices.rendered });
+    row.rendered = r.rendered as NoticeTexts;
+  }
+  return row as ActiveNotice;
 });
+
+/** True when the company name or a retention period changed after the notice in use was published: its frozen text
+ *  no longer matches, and an admin should publish an updated version (QA-007). */
+export async function noticeOutdated(tenantId: string): Promise<boolean> {
+  const active = await getActiveNotice(tenantId);
+  return !sameTexts(active.rendered, renderTexts(active.texts, await noticeValues(tenantId), contactOf(active)));
+}
 
 /** Every version of the tenant, newest first (draft on top). */
 export async function listNotices(tenantId: string): Promise<NoticeRow[]> {
@@ -73,11 +115,7 @@ export async function startDraft(tx: Tx, tenantId: string, userId: string) {
   const [draft] = await tx.select({ id: privacyNotices.id }).from(privacyNotices).where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "draft")));
   if (draft) return draft.id;
   const [active] = await tx.select(cols).from(privacyNotices).where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "active")));
-  const base = structuredClone((active?.texts as NoticeTexts) ?? DEFAULT_NOTICE_TEXTS);
-  for (const { value: lang } of NOTICE_LANGUAGES) {
-    const t = base[lang];
-    if (!JSON.stringify(t).includes("{contact}")) t.paragraphs[t.paragraphs.length - 1] = `${t.paragraphs.at(-1) ?? ""} ${CONTACT_SENTENCE[lang]}`.trim();
-  }
+  const base = draftBase(active ? { texts: active.texts as NoticeTexts, sample: active.sample } : null);
   const [row] = await tx
     .insert(privacyNotices)
     .values({
@@ -114,12 +152,13 @@ export async function publishDraft(tx: Tx, tenantId: string, userId: string) {
   }
   if (problems.length) throw new FlowError(problems.join(" "));
   const today = todayIST();
+  const rendered = renderTexts(draft.texts as NoticeTexts, await noticeValues(tenantId, tx), contactOf(draft as NoticeRow)); // frozen from now on
   const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(privacyNotices).where(eq(privacyNotices.tenantId, tenantId));
   const version = `v${n}-${today}`; // n counts earlier versions + this draft
   await tx.update(privacyNotices).set({ status: "retired" }).where(and(eq(privacyNotices.tenantId, tenantId), eq(privacyNotices.status, "active")));
   await tx
     .update(privacyNotices)
-    .set({ status: "active", version, effectiveDate: today, publishedAt: new Date(), publishedBy: userId, sample: false })
+    .set({ status: "active", version, rendered, effectiveDate: today, publishedAt: new Date(), publishedBy: userId, sample: false })
     .where(eq(privacyNotices.id, draft.id));
   return { id: draft.id, version };
 }

@@ -1,16 +1,19 @@
 // Rights requests (DPDP): log, track, and act — access (ZIP), correction (edit), erasure (same code as the
 // deletion job), grievance (notes only). Audit rows hold ids and codes only.
 import "server-only";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { zipSync, strToU8 } from "fflate";
 import { db, type Tx } from "@/db";
-import { applications, candidateFiles, candidates, consents, dsrRequests, jobs, queueEvents, scorecards, stages } from "@/db/schema";
+import { applications, candidateFiles, candidates, consents, dsrRequests, jobs, otherOffers, queueEvents, scorecards, stages } from "@/db/schema";
 import { searchTextFor } from "@/lib/candidate-search";
 import { extensionOf } from "@/lib/files";
 import { storage } from "@/lib/storage";
 import { FlowError, NotFoundError } from "@/lib/flow";
 import { eraseCandidateRows } from "@/lib/purge";
-import { APP_UTC_OFFSET } from "@/lib/ist";
+import type { CorrectionData } from "@/lib/intake";
+import { APP_UTC_OFFSET, todayIST } from "@/lib/ist";
+import { lpaToRupees } from "@/lib/money";
+import { primaryFirst } from "@/lib/rediscovery/summary";
 import { dsrDueAt } from "@/lib/retention";
 import type { Staff } from "@/lib/session";
 import { audit } from "@/lib/staff";
@@ -153,21 +156,109 @@ export async function accessZip(staff: Staff, id: string): Promise<{ zip: Uint8A
   return { zip: zipSync(out, { level: 6 }), name: `data-request-${id.slice(0, 8)}.zip` };
 }
 
-/** Correction request → edit the core details (search text and audit updated; audit lists field names only). */
-export async function correctCandidate(
-  tx: Tx,
-  staff: Staff,
-  id: string,
-  input: { fullName: string; mobile: string; email: string | null; city: string; dateOfBirth: string },
-) {
-  const [c] = await tx.select().from(candidates).where(and(eq(candidates.id, id), eq(candidates.tenantId, staff.tenantId))).for("update");
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const rupees = (lpa: number | null | undefined) => (lpa === undefined ? undefined : lpa === null ? null : lpaToRupees(lpa));
+
+/**
+ * Correction (QA-039): any detail HR typed at intake: identity, education, experience, CTC, notice, languages,
+ * certifications, software, specialties, shift / voice, typing, skills; source and HR notes of the visit that describes
+ * the person now (primaryFirst); their other offer in hand. Only fields sent are corrected. The search text is rebuilt;
+ * the audit log and the rights-request log name the fields changed, never their values. Returns those field names.
+ */
+export async function correctCandidate(tx: Tx, staff: Staff, id: string, d: CorrectionData): Promise<{ changed: string[] }> {
+  const t = staff.tenantId;
+  const [c] = await tx.select().from(candidates).where(and(eq(candidates.id, id), eq(candidates.tenantId, t))).for("update");
   if (!c) throw new NotFoundError("Candidate not found");
-  const changed = (["fullName", "mobile", "email", "city", "dateOfBirth"] as const).filter((k) => (c[k] ?? null) !== (input[k] ?? null));
-  if (!changed.length) return;
-  const next = { ...c, ...input };
-  await tx
-    .update(candidates)
-    .set({ ...input, searchText: searchTextFor({ ...next, qualification: c.qualification }), updatedAt: new Date() })
-    .where(eq(candidates.id, id));
-  await audit(tx, { tenantId: staff.tenantId, actorUserId: staff.id, action: "candidate.correct", entityType: "candidate", entityId: id, meta: { fields: changed.join(",") } });
+  if ((d.experienceYears === undefined) !== (d.experienceMonths === undefined)) throw new FlowError("Give both years and months of experience.");
+  const want: Partial<typeof candidates.$inferInsert> = {
+    fullName: d.fullName,
+    mobile: d.mobile,
+    email: d.email,
+    city: d.city,
+    dateOfBirth: d.dateOfBirth,
+    qualification: d.education,
+    experienceMonths: d.experienceYears === undefined ? undefined : d.experienceYears * 12 + d.experienceMonths!,
+    currentCtc: rupees(d.currentCtcLpa),
+    expectedCtc: rupees(d.expectedCtcLpa),
+    noticeDays: d.noticeDays,
+    languages: d.languages,
+    skills: d.skills,
+    certifications: d.certifications,
+    codingSpecialties: d.codingSpecialties,
+    ehrSoftware: d.ehrSoftware,
+    nightShiftOk: d.nightShiftOk,
+    voiceProcess: d.voiceProcess,
+    typingWpm: d.typingWpm,
+  };
+  const set = Object.fromEntries(Object.entries(want).filter(([k, v]) => v !== undefined && !same(c[k as keyof typeof c], v)));
+  const changed = Object.keys(set).map((k) => (k === "qualification" ? "education" : k));
+  if (changed.length) {
+    await tx
+      .update(candidates)
+      .set({ ...set, searchText: searchTextFor({ ...c, ...set }), updatedAt: new Date() })
+      .where(eq(candidates.id, id));
+  }
+
+  // Source and HR notes: on the visit that describes the person now.
+  let visitId: string | null = null;
+  if (d.source !== undefined || d.hrNotes !== undefined) {
+    const visits = await tx
+      .select({ id: applications.id, day: applications.tokenDate, createdAt: applications.createdAt, outcome: applications.outcome, offerStatus: applications.offerStatus, source: applications.source, hrNotes: applications.hrNotes })
+      .from(applications)
+      .where(and(eq(applications.tenantId, t), eq(applications.candidateId, id)));
+    const v = primaryFirst(visits)[0];
+    const fix = v && Object.fromEntries(Object.entries({ source: d.source, hrNotes: d.hrNotes }).filter(([k, val]) => val !== undefined && !same(v[k as "source" | "hrNotes"], val)));
+    if (v && Object.keys(fix).length) {
+      await tx.update(applications).set(fix).where(eq(applications.id, v.id));
+      changed.push(...Object.keys(fix));
+      visitId = v.id;
+    }
+  }
+
+  // Other offer in hand: the latest one is corrected, added, or removed when cleared.
+  if (d.otherOffer !== undefined) {
+    const [o] = await tx
+      .select({ id: otherOffers.id, company: otherOffers.company, offeredCtc: otherOffers.offeredCtc, joiningDate: otherOffers.joiningDate })
+      .from(otherOffers)
+      .where(and(eq(otherOffers.tenantId, t), eq(otherOffers.candidateId, id)))
+      .orderBy(desc(otherOffers.notedOn), desc(otherOffers.createdAt))
+      .limit(1);
+    const next = d.otherOffer && { company: d.otherOffer.company, offeredCtc: rupees(d.otherOffer.offeredCtcLpa) ?? null, joiningDate: d.otherOffer.joiningDate };
+    if (next && o && !same([o.company, o.offeredCtc, o.joiningDate], [next.company, next.offeredCtc, next.joiningDate])) {
+      await tx.update(otherOffers).set(next).where(eq(otherOffers.id, o.id));
+      changed.push("otherOffer");
+    } else if (next && !o) {
+      await tx.insert(otherOffers).values({ tenantId: t, candidateId: id, ...next, notedOn: todayIST(), createdBy: staff.id });
+      changed.push("otherOffer");
+    } else if (!next && o) {
+      await tx.delete(otherOffers).where(eq(otherOffers.id, o.id));
+      changed.push("otherOffer");
+    }
+  }
+  if (!changed.length) return { changed };
+
+  // Rights-request log: completes an open correction request of this person, or records this one as done.
+  const resolution = `Corrected: ${changed.join(", ")}`;
+  const [open] = await tx
+    .select({ id: dsrRequests.id })
+    .from(dsrRequests)
+    .where(and(eq(dsrRequests.tenantId, t), eq(dsrRequests.candidateId, id), eq(dsrRequests.kind, "correction"), inArray(dsrRequests.status, ["open", "in_progress"])))
+    .orderBy(asc(dsrRequests.requestedAt))
+    .limit(1);
+  const now = new Date();
+  const [dsr] = open
+    ? await tx.update(dsrRequests).set({ status: "completed", resolvedAt: now, resolution, handledBy: staff.id }).where(eq(dsrRequests.id, open.id)).returning({ id: dsrRequests.id })
+    : await tx
+        .insert(dsrRequests)
+        .values({ tenantId: t, candidateId: id, kind: "correction", status: "completed", requestedAt: now, resolvedAt: now, resolution, handledBy: staff.id, createdBy: staff.id })
+        .returning({ id: dsrRequests.id });
+  await audit(tx, {
+    tenantId: t,
+    actorUserId: staff.id,
+    action: "candidate.correct",
+    entityType: "candidate",
+    entityId: id,
+    meta: { fields: changed.join(","), dsrRequestId: dsr.id, ...(visitId ? { applicationId: visitId } : {}) },
+  });
+  return { changed };
 }

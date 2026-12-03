@@ -163,7 +163,7 @@ export default async function PoolPage({ searchParams }: Props) {
                   // eslint-disable-next-line @next/next/no-img-element -- private file behind the session cookie
                   <img src={`/api/files/${photo.get(r.id)}`} alt="" loading="lazy" className="h-20 w-16 rounded object-cover" />
                 ) : (
-                  <span className="grid h-20 w-16 place-items-center rounded bg-slate-100 text-xs text-slate-400">No photo</span>
+                  <span className="grid h-20 w-16 place-items-center rounded bg-slate-100 text-xs text-slate-600">No photo</span>
                 )}
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="flex flex-wrap items-baseline gap-x-2">

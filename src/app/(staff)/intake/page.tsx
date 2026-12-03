@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { jobs, tenants } from "@/db/schema";
-import { getCompany } from "@/lib/company";
+import { jobs } from "@/db/schema";
 import { uploadLimits } from "@/lib/config";
 import { config } from "@/lib/config";
 import { getOptionLists } from "@/lib/lists-db";
@@ -26,8 +25,7 @@ export default async function IntakePage() {
       </div>
     );
   }
-  const [tenant, openJobs, lists, notice, company] = await Promise.all([
-    db.query.tenants.findFirst({ where: eq(tenants.id, staff.tenantId) }),
+  const [openJobs, lists, notice] = await Promise.all([
     db
       .select({ id: jobs.id, title: jobs.title })
       .from(jobs)
@@ -35,17 +33,13 @@ export default async function IntakePage() {
       .orderBy(asc(jobs.title)),
     getOptionLists(staff.tenantId),
     getActiveNotice(staff.tenantId),
-    getCompany(staff.tenantId),
   ]);
-  if (!tenant) throw new Error("tenant missing");
   return (
     <IntakeWizard
+      draftKey={staff.id}
       jobs={openJobs}
-      company={company.name}
-      photoDays={tenant.photoRetentionDays}
-      dataDays={tenant.dataRetentionDays}
       lists={lists}
-      notice={{ version: notice.version, texts: notice.texts, contact: { name: notice.contactName, email: notice.contactEmail, phone: notice.contactPhone } }}
+      notice={{ version: notice.version, effectiveDate: notice.effectiveDate, text: notice.rendered }} // frozen at publishing: settings changed later never alter it (QA-007)
       limits={uploadLimits()}
     />
   );

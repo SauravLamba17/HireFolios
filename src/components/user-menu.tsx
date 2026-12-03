@@ -7,7 +7,6 @@ import { SignOutButton } from "./sign-out-button";
 export function UserMenu({ name, role }: { name: string; role: string }) {
   return (
     <Menu
-      label={`${name}, ${role}: account menu`}
       align="right"
       className="min-w-0"
       button={
@@ -16,6 +15,7 @@ export function UserMenu({ name, role }: { name: string; role: string }) {
             <span className="truncate text-sm font-medium text-slate-900" data-testid="header-user">{name}</span>
             <span className="truncate text-xs text-slate-500">{role}</span>
           </span>
+          <span className="sr-only">, account menu</span>
           <span aria-hidden="true">▾</span>
         </span>
       }

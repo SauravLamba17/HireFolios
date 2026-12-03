@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { contactText, NOTICE_LANGUAGES, NOTICE_PLACEHOLDERS, noticeProblems, renderNotice, type NoticeLanguage, type NoticeText, type NoticeTexts } from "@/lib/notice";
+import { contactText, NOTICE_LANGUAGES, NOTICE_PLACEHOLDERS, noticeProblems, renderNotice, sameTexts, type NoticeLanguage, type NoticeText, type NoticeTexts, type NoticeValues } from "@/lib/notice";
+import { askConfirm } from "@/components/confirm-dialog";
 import { send } from "@/lib/send";
 
 type Contact = { name: string | null; email: string | null; phone: string | null };
-type Vars = { company: string; photoDays: number; dataDays: number };
+type Vars = NoticeValues;
 
 function useNoticePost() {
   const router = useRouter();
@@ -77,7 +78,8 @@ const FIELD_LABELS: Record<keyof Omit<NoticeText, "paragraphs">, string> = {
   required: "Message if the first box is not ticked",
 };
 
-export function NoticeEditor({ draft, vars }: { draft: { texts: NoticeTexts } & Contact; vars: Vars }) {
+/** base: what the draft started from (draftBase): an edit in one language only is pointed out before publishing (QA-008). */
+export function NoticeEditor({ draft, vars, base }: { draft: { texts: NoticeTexts } & Contact; vars: Vars; base: NoticeTexts }) {
   const { busy, post, box } = useNoticePost();
   const [texts, setTexts] = useState<NoticeTexts>(draft.texts);
   const [contact, setContact] = useState<Contact>({ name: draft.name, email: draft.email, phone: draft.phone });
@@ -89,6 +91,22 @@ export function NoticeEditor({ draft, vars }: { draft: { texts: NoticeTexts } & 
     draft: { texts, contactName: contact.name, contactEmail: contact.email, contactPhone: contact.phone },
   });
   const problems = noticeProblems(texts);
+  // QA-008: the server refuses a notice without a contact; say so here, before Publish is offered
+  if (!contact.name?.trim() || !(contact.email?.trim() || contact.phone?.trim())) problems.push("Name the contact person for data requests and complaints, with an email or phone number.");
+  const changed = (l: NoticeLanguage) => !sameTexts({ ...base, [l]: texts[l] }, base); // jsonb does not keep key order
+  async function publish() {
+    const onlyOne = NOTICE_LANGUAGES.filter(({ value }) => changed(value));
+    const warn =
+      onlyOne.length === 1
+        ? `Only the ${onlyOne[0].label} text was changed. Candidates reading ${NOTICE_LANGUAGES.find((l) => l.value !== onlyOne[0].value)!.label} still see the old wording. `
+        : "";
+    const ok = await askConfirm({
+      title: "Publish this draft?",
+      message: `${warn}From now on new candidates see it. The current version becomes read-only.`,
+      confirmLabel: "Publish",
+    });
+    if (ok) void post(body("publish"), "Published. New candidates now see this version.");
+  }
 
   return (
     <section className="card space-y-5" aria-labelledby="draft-h">
@@ -172,9 +190,7 @@ export function NoticeEditor({ draft, vars }: { draft: { texts: NoticeTexts } & 
         <button
           type="button"
           disabled={busy || problems.length > 0}
-          onClick={() => {
-            if (window.confirm("Publish this draft? From now on new candidates see it. The current version becomes read-only.")) void post(body("publish"), "Published. New candidates now see this version.");
-          }}
+          onClick={() => void publish()}
           className="btn btn-primary"
         >
           Publish as new version
@@ -182,8 +198,8 @@ export function NoticeEditor({ draft, vars }: { draft: { texts: NoticeTexts } & 
         <button
           type="button"
           disabled={busy}
-          onClick={() => {
-            if (window.confirm("Throw away this draft? The version in use stays as it is.")) void post({ action: "discard" }, "Draft discarded.");
+          onClick={async () => {
+            if (await askConfirm({ title: "Throw away this draft?", message: "The version in use stays as it is.", confirmLabel: "Discard draft", danger: true })) void post({ action: "discard" }, "Draft discarded.");
           }}
           className="btn btn-secondary"
         >

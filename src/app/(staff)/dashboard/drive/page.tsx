@@ -232,7 +232,7 @@ export default async function DrivePage() {
                 {counts[o].map((d) => (
                   <li key={d.id}>
                     <strong>{d.token}</strong>{" "}
-                    <Link href={`/dashboard/candidates/${d.candidate_id}`} className="text-blue-800 hover:underline">{d.full_name}</Link>
+                    <Link href={`/dashboard/candidates/${d.candidate_id}`} className="text-blue-800 underline">{d.full_name}</Link>
                     {d.reject_reason && <span className="text-slate-600"> · {d.reject_reason}</span>}
                     {d.decided_at && <span className="text-slate-500"> · {clock(d.decided_at)}</span>}
                     {o === "selected" && risks.has(d.id) && (

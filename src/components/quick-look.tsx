@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { formatDayIST } from "@/lib/ist";
 import type { QuickLookRow } from "@/lib/rediscovery/quicklook";
 import { CANDIDATE_SCREEN_FLAG, useCandidateFacing } from "./candidate-surface";
+import { askConfirm } from "./confirm-dialog";
 
 export function QuickLook() {
   const candidateFacing = useCandidateFacing();
@@ -68,7 +69,9 @@ export function QuickLook() {
     };
   }, [q]);
 
-  const go = (r: QuickLookRow) => {
+  const go = async (r: QuickLookRow) => {
+    // QA-009: leaving a half-typed intake asks first (what was typed is kept and offered back on New candidate)
+    if (document.body.dataset.unsavedIntake && !(await askConfirm({ title: "Leave this candidate?", message: "Nothing is saved yet. What you typed is kept in this tab and offered back when you open New candidate again.", confirmLabel: "Leave", cancelLabel: "Stay" }))) return;
     setOpen(false);
     setQ("");
     router.push(`/dashboard/candidates/${r.id}`);
