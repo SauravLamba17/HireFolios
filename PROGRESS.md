@@ -653,6 +653,22 @@ Fixes for the December 2026 QA review, in its order (before the HR demo / before
 - QA-053 (partly): `/api/health` still shows version and storage driver without sign-in (install / update scripts read them).
 - QA-048: message fixed; the underlying plugin limit was read in its source, not re-run (it burns recovery codes).
 
+## QA re-review Dec 2026 (2026-12-03, report only — nothing fixed)
+
+Independent re-check of Phase 6 in a real (headed) Chrome, fresh demo tenant plus throwaway tenants: **docs/QA-REREVIEW-2026-12.md**
+(coverage: new column in `qa/coverage.csv`; screenshots in the gitignored `qa/screenshots/rereview/`).
+
+- Verdict: **ready for the Simplen HR demo; ready for a pilot** once QA-101 is mitigated (kiosk / app mode or a hand-back lock
+  on the intake PC) and the notice / Hindi texts have legal and native-speaker sign-off.
+- Original 54: 49 confirmed fixed, 1 still failing (QA-048, partly improved → QA-103), 2 partly as claimed (QA-041, QA-053),
+  2 deferred as claimed (QA-019, QA-028), 0 regressed.
+- New: QA-101 Major (F5 + "Leave" / second tab leaves the consent screen for the HR screens), QA-102 Minor (board "Interviews
+  finished" counts offers), QA-103 Minor (two-factor: valid recovery code refused after "Too many wrong codes"), QA-104 Minor
+  (Joining soon has no time window: 3.7 MB at 10,000), QA-105 Minor (stale second admin window publishes over a saved draft).
+- Drive day (42 walk-ins, 3 desks, 4 panels, server restart, offers, End of day / Reopen): board = day Excel = Reports.
+- 10,000 candidates: drive board 0.26–0.30 s, unfiltered list ~1 s, Joining soon 0.9–1.9 s, export 2.5–4.3 s.
+- Checks: tsc, lint, vitest 246, smoke 168/168, Playwright 60 passed / 3 skipped, dev:check, db:check, axe 0 on 22 pages.
+
 ## Phase 4 — next
 
 Manual entry by HR stays available at every step (CLAUDE.md hard rule 13; `e2e/manual-intake.spec.ts` must keep passing).
